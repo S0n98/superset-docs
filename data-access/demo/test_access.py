@@ -67,6 +67,11 @@ CASES = {
     "kim": (None, {"1050 - 41 - ", "AREA_HN", "RLS_TYPE_ALL", "DSP_DATA_VIEWER"},
             {DEPT_A}, {DEPT_A: {("1050", "HN", 100), ("1050", "HN", 200), ("1070", "HN", 300)}},
             False, False, {DEPT_A: {("1050", 100), ("1050", 200)}}),
+    # DSP_DATA_VIEWER only: no department, area or type -> no dashboards, no data
+    # (more in viewer_only_tests)
+    "victor": (None, {"DSP_DATA_VIEWER"},
+               set(), {None: DENIED, DEPT_A: DENIED, DEPT_B: DENIED}, False, False,
+               {None: DENIED, DEPT_A: DENIED, DEPT_B: DENIED}),
 }
 
 
@@ -161,6 +166,72 @@ def jinja_filter_tests(ids, sessions):
               f"is_cached={third.get('is_cached')}")
 
 
+def viewer_only_tests(admin, ids, ss, user="victor"):
+    """A user with only DSP_DATA_VIEWER, against dashboards an operator
+    publishes: with no roles, granted to another role, and granted to
+    DSP_DATA_VIEWER itself (which every user has, so it opens to everyone).
+    Admin creates the probe dashboards and deletes them afterwards."""
+    from setup_demo import position
+    roles = {r["name"]: r["id"] for r in admin.list("security/roles")}
+    other = next(n for n in roles if n.startswith("1060 - 41 - "))
+    src = admin.call("GET", f"/api/v1/chart/{ids['charts']['Demo - rows']}")["result"]
+    ds_id = ids["datasets"]["demo_branch_data"]
+    probes = {}
+    try:
+        for label, grant in (("no roles", []), (f"granted to {other[:12]}...", [other]),
+                             ("granted to DSP_DATA_VIEWER", ["DSP_DATA_VIEWER"])):
+            title = f"test_access viewer probe - {label}"
+            did = admin.call("POST", "/api/v1/dashboard/", {
+                "dashboard_title": title, "published": True, "roles": [roles[n] for n in grant]})["id"]
+            cid = admin.call("POST", "/api/v1/chart/", {
+                "slice_name": f"{title} chart", "viz_type": src["viz_type"], "params": src["params"],
+                "datasource_id": ds_id, "datasource_type": "table", "dashboards": [did]})["id"]
+            admin.call("PUT", f"/api/v1/dashboard/{did}",
+                       {"position_json": position(title, [(cid, f"{title} chart", 6)])})
+            probes[label] = (did, cid)
+
+        listed = {d["id"] for d in ss.list("dashboard")}
+        for label, (did, cid) in probes.items():
+            expect = label == "granted to DSP_DATA_VIEWER"
+            try:
+                ss.call("GET", f"/api/v1/dashboard/{did}")
+                opens = True
+            except SupersetError as e:
+                if e.status not in (403, 404):
+                    raise
+                opens = False
+            check(user, f"published, {label}: {'visible' if expect else 'hidden'} (list + URL)",
+                  (did in listed) == expect and opens == expect, f"listed={did in listed} opens={opens}")
+            body = {"datasource": {"id": ds_id, "type": "table"}, "force": True,
+                    "queries": [{"columns": ["brcd", "area", "custtpcd", "amount"], "metrics": [],
+                                 "orderby": [], "row_limit": 1000}],
+                    "form_data": {"viz_type": "table", "datasource": f"{ds_id}__table",
+                                  "slice_id": cid, "dashboardId": did},
+                    "result_format": "json", "result_type": "full"}
+            try:
+                rows = len(ss.call("POST", "/api/v1/chart/data", body)["result"][0]["data"])
+            except SupersetError as e:
+                if e.status not in (401, 403, 404):
+                    raise
+                rows = DENIED
+            # even where the dashboard opens, RLS (no area/type role) returns 0 rows
+            want = 0 if expect else DENIED
+            check(user, f"published, {label}: chart data {want if want == DENIED else '0 rows'}",
+                  rows == want, f"got {rows}")
+        for dash in (DEPT_A, DEPT_B):
+            try:
+                ss.call("GET", f"/api/v1/dashboard/{ids['dashboards'][dash]}")
+                opens = True
+            except SupersetError:
+                opens = False
+            check(user, f"{dash!r} by URL: denied", not opens)
+        check(user, "chart list empty", not ss.list("chart"), f"{[c['slice_name'] for c in ss.list('chart')]}")
+    finally:
+        for did, cid in probes.values():
+            admin.call("DELETE", f"/api/v1/chart/{cid}")
+            admin.call("DELETE", f"/api/v1/dashboard/{did}")
+
+
 def can_create_content(ss):
     """Creating a (empty) dashboard needs can_write Dashboard -- the same
     write permission set as charts, but no dataset access, so the probe can
@@ -219,6 +290,8 @@ def main():
 
     if {"dave", "jack", "ivan", "kim"} <= set(sessions):
         jinja_filter_tests(ids, sessions)
+    if "victor" in sessions:
+        viewer_only_tests(admin, ids, sessions["victor"])
 
     passed = sum(results)
     print(f"\n{passed}/{len(results)} checks passed")

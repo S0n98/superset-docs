@@ -109,6 +109,19 @@ The Superset account must be able to create and edit roles. In practice
 that means an Admin: a DB user (`superset.authProvider: db`) or an LDAP
 user mapped to Admin (`ldap`).
 
+**With OIDC (`AUTH_TYPE = AUTH_OAUTH`)** SSO users have no Superset
+password, so create a local account and use `authProvider: db`:
+
+```bash
+superset fab create-admin --username dept-role-sync --firstname Dept \
+  --lastname Sync --email dept-role-sync@example.invalid --password '<strong>'
+```
+
+Tested on Superset 6.0 with `AUTH_OAUTH`: the login API accepts `db` for
+a local account (token works for the role API) and rejects SSO users
+(401). The account can't log in through the SSO page, and role sync at
+login doesn't touch it.
+
 ### Configuration
 
 Endpoints and behaviour are passed to the job as environment variables.

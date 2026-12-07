@@ -79,12 +79,14 @@ branch:
 | `ivan` | (none) → DSP_DATA_VIEWER | 1050 / 41 | – / KHCN | Demo - 1050 - 41 | 0 rows (no area) | 1050 ∧ KHCN: 1 row |
 | `jack` | (none) → DSP_DATA_VIEWER | 1060 / 41 | HCM / KHCN | Demo - 1060 - 41 | HCM ∧ KHCN: 1 row | 1060 ∧ KHCN: 1 row |
 | `kim` | (none) → DSP_DATA_VIEWER | 1050 / 41 | HN / `all` | Demo - 1050 - 41 | HN ∧ (KHCN ∪ KHDN): 3 rows, not code 999 | 1050 ∧ (KHCN ∪ KHDN): 2 rows |
+| `victor` | `dsp_data_viewer` → DSP_DATA_VIEWER | – | – / – | none | denied | denied |
 
 `python3 data-access/demo/test_access.py` checks all of this, including
 that non-admins get no data outside their granted dashboards, that viewers
 can't create content, that only admins can use SQL Lab, and that the
-chart-data cache never serves one user's rows to another: **81/81 checks
-pass** (2026-11-18). See [`data-access/README.md`](data-access/README.md).
+chart-data cache never serves one user's rows to another, and that a
+viewer-only user (`victor`) sees no dashboard that isn't granted to one of
+his roles: **100/100 checks pass** (2026-12-03). See [`data-access/README.md`](data-access/README.md).
 
 ---
 
@@ -601,7 +603,7 @@ PASS  cache  data: jack is not served dave's cached rows
 PASS  cache  data: caching is on (jack's repeat is a cache hit)
 PASS  cache  detail: dave and jack get different cache keys
 ...
-81/81 checks passed
+100/100 checks passed
 ```
 
 ---
@@ -779,6 +781,25 @@ curl -s -c $COOKIES -b $COOKIES http://localhost:8088/api/v1/me/
 > unchanged, but hasn't been re-run against an IdP. To test it, send
 > `brcd`/`department`/`area`/`type`/`groups` in the step-2 `claims` and
 > run `data-access/demo/test_access.py`-style checks.
+
+**A complete, tested config for a real IdP** is in
+[`oidc/superset_config.py`](oidc/superset_config.py). Its IdP sends
+`brcd`, `deptcd`, `deptnm`, `areacd` and a `roles` list (with
+`DSP_*` and `RLS_TYPE_*` names), and the config:
+
+- maps `roles` through `AUTH_ROLES_MAPPING`;
+- assigns the department role by its `<brcd> - <deptcd> - ` prefix,
+  creating it from `deptnm` if `dept-role-sync` hasn't yet;
+- assigns `AREA_<areacd>` (created on first login, no permissions);
+- provides the macros `user_brcd_filter`, `user_area_filter`,
+  `user_role_filter`, `current_brcd`, `current_dep`, `current_regions`;
+- extends the cache-key fix to dataset SQL that calls those macros.
+
+Tested on Superset 6.0 by logging in through its `oauth_user_info` with a
+fake IdP returning that claim shape: 15/15 checks (roles, macros,
+re-login, missing claims, unsafe values, cache keys). FAB drops any
+extra fields returned from `oauth_user_info`, so every attribute must
+travel as a role.
 
 Verified end to end exactly this way: step 4's `/api/v1/me/` confirms
 Superset logged in `bob` (`sub: bob` from the claims in step 2, matched to

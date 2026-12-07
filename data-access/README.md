@@ -249,8 +249,13 @@ PASS  cache  data: caching is on (jack's repeat is a cache hit)
 PASS  cache  detail: dave and jack get different cache keys
 PASS  cache  detail: jack is not served dave's cached rows
 PASS  cache  detail: caching is on (jack's repeat is a cache hit)
+PASS  victor published, no roles: hidden (list + URL)
+PASS  victor published, granted to 1060 - 41 - ...: hidden (list + URL)
+PASS  victor published, granted to DSP_DATA_VIEWER: visible (list + URL)
+PASS  victor published, granted to DSP_DATA_VIEWER: chart data 0 rows
+...
 
-81/81 checks passed
+100/100 checks passed
 ```
 
 Also verified: a department rename through the real CronJob kept the role

@@ -2,7 +2,7 @@
 
 Every access rule, in one place. Each rule is marked:
 
-- ✅ **Implemented & tested** on the test cluster (`data-access/demo/test_access.py`, 81/81 checks pass, 2026-11-18)
+- ✅ **Implemented & tested** on the test cluster (`data-access/demo/test_access.py`, 100/100 checks pass, 2026-12-03)
 - 📝 **Decision taken** while building; easy to change, listed so it can be reviewed
 - ❓ **Open**: needs a decision
 
@@ -127,6 +127,23 @@ Confirmed in Superset 6.0's access check and tested:
   permissions**, only inside that dashboard, and with RLS applied. Tested:
   `dave` gets data through `Demo - 1050 - 41`, but is denied through
   `Demo - 1060 - 41` and with no dashboard context.
+- **Never grant a dashboard to a `DSP_*` role.** Every user has
+  `DSP_DATA_VIEWER` (R3), so a dashboard granted to it is visible to
+  everyone. Grant department roles only. Tested with `victor`
+  (`DSP_DATA_VIEWER` only): sees a published dashboard granted to
+  `DSP_DATA_VIEWER` (0 rows, RLS still applies), but not one with no
+  roles or one granted to another department.
+- **A published dashboard with no roles is not private.** Anyone who can
+  read one of its datasets sees it (here: Admin and
+  `DSP_APPLICATION_ADMIN`). A dashboard with no roles and no charts opens
+  by URL for anyone, even as a draft.
+- **Embedding doesn't widen access in Superset's own UI.** The guest-token
+  path applies only to guest users of the embedded page; there, the host
+  application's token decides, not dashboard roles. Requesting a token
+  needs `can_grant_guest_token` (no `DSP_*` role has it).
+- To see which rule lets a user see a dashboard, run
+  [`tools/explain_dashboard_access.py`](tools/explain_dashboard_access.py)
+  `<username> <dashboard_id>` inside a Superset pod.
 
 **R11 ✅ `brcd` + `department` select the department role.** At login,
 `1050` + `41` matches the one role whose name starts with `1050 - 41 - `.
