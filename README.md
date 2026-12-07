@@ -782,6 +782,10 @@ curl -s -c $COOKIES -b $COOKIES http://localhost:8088/api/v1/me/
 > `brcd`/`department`/`area`/`type`/`groups` in the step-2 `claims` and
 > run `data-access/demo/test_access.py`-style checks.
 
+**Step-by-step manual setup for a real IdP:
+[`oidc/README.md`](oidc/README.md)** (config, roles, department roles,
+RLS filters in the UI, dashboard grants, embedding, verification).
+
 **A complete, tested config for a real IdP** is in
 [`oidc/superset_config.py`](oidc/superset_config.py). Its IdP sends
 `brcd`, `deptcd`, `deptnm`, `areacd` and a `roles` list (with
@@ -796,8 +800,11 @@ curl -s -c $COOKIES -b $COOKIES http://localhost:8088/api/v1/me/
 - extends the cache-key fix to dataset SQL that calls those macros.
 
 Tested on Superset 6.0 by logging in through its `oauth_user_info` with a
-fake IdP returning that claim shape: 15/15 checks (roles, macros,
-re-login, missing claims, unsafe values, cache keys). FAB drops any
+fake IdP returning that claim shape: 17/17 checks (roles, macros,
+re-login, missing claims, unsafe values, cache keys). It keeps
+`AUTH_USER_REGISTRATION_ROLE = "Public"`: every user gets `Public`, so
+that role must have no permissions, and every user needs a `DSP_*` role
+from the IdP's `roles` claim. FAB drops any
 extra fields returned from `oauth_user_info`, so every attribute must
 travel as a role.
 

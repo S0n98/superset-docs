@@ -48,6 +48,12 @@ as the default, every user could build charts and dashboards and
 functional group (`carol`, `erin`) can view their dashboards but cannot
 create content.
 
+The OIDC setup ([`oidc/`](oidc/README.md)) keeps
+`AUTH_USER_REGISTRATION_ROLE = "Public"` instead. Every user then has
+`Public`, so it must have **no permissions**, and must never be granted a
+dashboard. What a user can do comes only from the `DSP_*` roles in the
+IdP's `roles` claim; a user without one can't open any dashboard (tested).
+
 **R4 ✅ A role must exist before it can be assigned.** Flask-AppBuilder does
 not create mapped roles; a missing role is silently dropped at login. Each
 kind of role has its creator:

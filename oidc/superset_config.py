@@ -3,7 +3,7 @@
    'roles': ['DSP_DATA_VIEWER', 'RLS_TYPE_KHCN', ...], 'deptcd': '14',
    'deptnm': '...', 'areacd': 'K11', 'area': '...'}
 Hostnames are placeholders. Tested on Superset 6.0 with a fake IdP
-returning that shape (15/15 checks, 2026-12-06). See README Part H.
+returning that shape (17/17 checks, 2026-12-07). Setup guide: oidc/README.md.
 """
 import logging
 logger = logging.getLogger(__name__)
@@ -83,10 +83,12 @@ logger = logging.getLogger(__name__)
 AUTH_TYPE = AUTH_OAUTH
 AUTH_USER_REGISTRATION = True
 
-# Added to EVERY user at every login (FAB applies it on top of the mapped
-# roles), so it is the floor for everyone. DSP_DATA_VIEWER = view only.
-# Not "Public": that is also the default guest role of embedded dashboards.
-AUTH_USER_REGISTRATION_ROLE = "DSP_DATA_VIEWER"
+# Added to EVERY user at every login, on top of the mapped roles. Keep the
+# Public role WITHOUT permissions: whatever it gets, every user gets. What a
+# user can do comes from the DSP_* roles in the "roles" claim; a user with
+# no DSP_* role can't open anything. Don't use Public as the embedded guest
+# role either (GUEST_ROLE_NAME, see oidc/README.md step 8).
+AUTH_USER_REGISTRATION_ROLE = "Public"
 AUTH_ROLES_SYNC_AT_LOGIN = True        # roles are recomputed from the claims at every login
 
 ENABLE_PROXY_FIX = True
