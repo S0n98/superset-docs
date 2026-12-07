@@ -23,7 +23,7 @@ from ss_client import Superset  # noqa: E402
 log = logging.getLogger("setup-demo")
 
 # custtpcd: KHCN codes 100, 300, 570; KHDN codes 200, 510, ...; 999 is in
-# neither list, so only unrestricted roles see it (not even RLS_TYPE_ALL).
+# neither list, so only unrestricted roles see it (not even DSP_RLS_TYPE_ALL).
 ROWS = [
     ("1050", "HN", 100, 100),   # KHCN
     ("1050", "HN", 200, 200),   # KHDN

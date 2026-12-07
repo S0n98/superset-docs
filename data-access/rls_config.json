@@ -5,15 +5,15 @@
       "name": "area",
       "column": "area",
       "group_key": "area",
-      "role_prefix": "AREA_",
+      "role_prefix": "DSP_RLS_AREA_",
       "values": ["HN", "HCM"],
-      "clause": "{{ user_role_filter('area', 'AREA_') }}"
+      "clause": "{{ user_role_filter('area', 'DSP_RLS_AREA_') }}"
     },
     {
       "name": "type",
       "column": "CUSTTPCD",
       "group_key": "custtpcd",
-      "role_prefix": "RLS_TYPE_",
+      "role_prefix": "DSP_RLS_TYPE_",
       "values": {
         "KHCN": [100, 300, 570],
         "KHDN": [200, 510, 520, 530, 540, 550, 560, 600, 700, 800]

@@ -41,30 +41,30 @@ CASES = {
               set(), {None: ALL, DEPT_A: ALL}, True, True,
               {None: BRANCH_ALL, DEPT_A: BRANCH_ALL}),
     # area dataset: whole area HN (incl. branch 1070); area-less dataset: own branch only
-    "dave": (None, {"1050 - 41 - ", "AREA_HN", "RLS_TYPE_KHCN", "DSP_DATA_ANALYST", "DSP_DATA_VIEWER"},
+    "dave": (None, {"1050 - 41 - ", "DSP_RLS_AREA_HN", "DSP_RLS_TYPE_KHCN", "DSP_DATA_ANALYST", "DSP_DATA_VIEWER"},
              {DEPT_A}, {DEPT_A: {("1050", "HN", 100), ("1070", "HN", 300)},
                         DEPT_B: DENIED, None: DENIED}, True, False,
              {DEPT_A: {("1050", 100)}, None: DENIED}),
-    "carol": (None, {"1050 - 41 - ", "AREA_HN", "RLS_TYPE_KHDN", "DSP_DATA_VIEWER"},
+    "carol": (None, {"1050 - 41 - ", "DSP_RLS_AREA_HN", "DSP_RLS_TYPE_KHDN", "DSP_DATA_VIEWER"},
               {DEPT_A}, {DEPT_A: {("1050", "HN", 200)}, None: DENIED}, False, False,
               {DEPT_A: {("1050", 200)}}),
-    "bob": (None, {"1060 - 41 - ", "AREA_HCM", "RLS_TYPE_KHDN", "DSP_DATA_STEWARD", "DSP_DATA_VIEWER"},
+    "bob": (None, {"1060 - 41 - ", "DSP_RLS_AREA_HCM", "DSP_RLS_TYPE_KHDN", "DSP_DATA_STEWARD", "DSP_DATA_VIEWER"},
             {DEPT_B}, {DEPT_B: {("1060", "HCM", 510)}, DEPT_A: DENIED}, True, False,
             {DEPT_B: {("1060", 510)}}),
     # no area / no type: deny-by-default on every dataset
     "erin": (None, {"1050 - 41 - ", "DSP_DATA_VIEWER"},
              {DEPT_A}, {DEPT_A: set()}, False, False, {DEPT_A: set()}),
-    "gina": (None, {"1050 - 41 - ", "AREA_HN", "DSP_DATA_ANALYST", "DSP_DATA_VIEWER"},
+    "gina": (None, {"1050 - 41 - ", "DSP_RLS_AREA_HN", "DSP_DATA_ANALYST", "DSP_DATA_VIEWER"},
              {DEPT_A}, {DEPT_A: set()}, True, False, {DEPT_A: set()}),
     # brcd + type, no area: nothing from the area dataset, own branch from the area-less one
-    "ivan": (None, {"1050 - 41 - ", "RLS_TYPE_KHCN", "DSP_DATA_VIEWER"},
+    "ivan": (None, {"1050 - 41 - ", "DSP_RLS_TYPE_KHCN", "DSP_DATA_VIEWER"},
              {DEPT_A}, {DEPT_A: set()}, False, False, {DEPT_A: {("1050", 100)}}),
     # same filter set as dave except area/branch: the cache test pairs them
-    "jack": (None, {"1060 - 41 - ", "AREA_HCM", "RLS_TYPE_KHCN", "DSP_DATA_VIEWER"},
+    "jack": (None, {"1060 - 41 - ", "DSP_RLS_AREA_HCM", "DSP_RLS_TYPE_KHCN", "DSP_DATA_VIEWER"},
              {DEPT_B}, {DEPT_B: {("1060", "HCM", 570)}, DEPT_A: DENIED}, False, False,
              {DEPT_B: {("1060", 570)}, DEPT_A: DENIED}),
     # type "all" (lowercase in LDAP): KHCN + KHDN codes, but not 999
-    "kim": (None, {"1050 - 41 - ", "AREA_HN", "RLS_TYPE_ALL", "DSP_DATA_VIEWER"},
+    "kim": (None, {"1050 - 41 - ", "DSP_RLS_AREA_HN", "DSP_RLS_TYPE_ALL", "DSP_DATA_VIEWER"},
             {DEPT_A}, {DEPT_A: {("1050", "HN", 100), ("1050", "HN", 200), ("1070", "HN", 300)}},
             False, False, {DEPT_A: {("1050", 100), ("1050", 200)}}),
     # DSP_DATA_VIEWER only: no department, area or type -> no dashboards, no data
@@ -137,7 +137,7 @@ def chart_rows(ss, ids, dashboard, dataset="demo_branch_data"):
 def jinja_filter_tests(ids, sessions):
     """The Jinja area/branch filters render per user, and cached results stay
     per user: dave (1050, HN) and jack (1060, HCM) hold the same RLS filters
-    (both Jinja filters plus RLS_TYPE_KHCN), so only the rendered values tell
+    (both Jinja filters plus DSP_RLS_TYPE_KHCN), so only the rendered values tell
     their queries apart."""
     detail, data = "demo_branch_detail", "demo_branch_data"
     sql = chart_query(sessions["dave"], ids, DEPT_A, data, result_type="query")["query"]
@@ -146,9 +146,9 @@ def jinja_filter_tests(ids, sessions):
     sql = chart_query(sessions["dave"], ids, DEPT_A, detail, result_type="query")["query"]
     check("dave", "area-less dataset SQL has brcd IN ('1050'), no area",
           "brcd IN ('1050')" in sql and "area IN" not in sql, sql)
-    # ivan has RLS_TYPE_KHCN but no area: the area filter must render 1 = 0 (0 rows, checked above)
+    # ivan has DSP_RLS_TYPE_KHCN but no area: the area filter must render 1 = 0 (0 rows, checked above)
     sql = chart_query(sessions["ivan"], ids, DEPT_A, data, result_type="query")["query"]
-    check("ivan", "no AREA_* role: no area IN (...) in SQL", "area IN" not in sql and "1 = 0" in sql, sql)
+    check("ivan", "no DSP_RLS_AREA_* role: no area IN (...) in SQL", "area IN" not in sql and "1 = 0" in sql, sql)
     sql = chart_query(sessions["kim"], ids, DEPT_A, data, result_type="query")["query"]
     check("kim", "type ALL renders the union of KHCN and KHDN codes",
           "CUSTTPCD IN (100, 200, 300, 510, 520, 530, 540, 550, 560, 570, 600, 700, 800)" in sql, sql)

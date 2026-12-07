@@ -11,7 +11,7 @@ every login:
 |---|---|---|---|
 | Functional role | `DSP_DATA_ANALYST` | directory group (`memberOf`) | What they can do: view, build charts, SQL Lab, manage |
 | Department role | `1050 - 41 - Văn phòng Đoàn Thanh niên` | `brcd` + `department` attributes; role synced from the department API | Which dashboards they can open (`DASHBOARD_RBAC`) |
-| Data roles | `AREA_HN`, `RLS_TYPE_KHCN` | `area` and `type` attributes | Which rows they see (RLS: `area IN ('HN') AND CUSTTPCD IN (100, 300, 570)`; on datasets without an `area` column, `brcd IN ('1050') AND CUSTTPCD IN (…)`, the branch taken from the department role). Area and branch are each one per-user Jinja filter |
+| Data roles | `DSP_RLS_AREA_HN`, `DSP_RLS_TYPE_KHCN` | `area` and `type` attributes | Which rows they see (RLS: `area IN ('HN') AND CUSTTPCD IN (100, 300, 570)`; on datasets without an `area` column, `brcd IN ('1050') AND CUSTTPCD IN (…)`, the branch taken from the department role). Area and branch are each one per-user Jinja filter |
 
 Every rule, decision and open question is listed in
 [ACCESS-RULES.md](ACCESS-RULES.md). The scripts that create the roles and
@@ -50,9 +50,9 @@ directory entry into roles:
 ```
 memberOf  cn=dsp_data_analyst,...  --AUTH_ROLES_MAPPING-->  DSP_DATA_ANALYST
 brcd + department  1050 / 41       --name prefix match-->   "1050 - 41 - <current deptnm>"
-area  HN                           --AUTH_ROLES_MAPPING-->  AREA_HN   (Jinja RLS -> area IN ('HN'))
-type  KHCN                         --AUTH_ROLES_MAPPING-->  RLS_TYPE_KHCN (RLS CUSTTPCD IN (100, 300, 570))
-type  ALL (or all)                 --AUTH_ROLES_MAPPING-->  RLS_TYPE_ALL  (RLS CUSTTPCD IN (KHCN + KHDN codes))
+area  HN                           --AUTH_ROLES_MAPPING-->  DSP_RLS_AREA_HN   (Jinja RLS -> area IN ('HN'))
+type  KHCN                         --AUTH_ROLES_MAPPING-->  DSP_RLS_TYPE_KHCN (RLS CUSTTPCD IN (100, 300, 570))
+type  ALL (or all)                 --AUTH_ROLES_MAPPING-->  DSP_RLS_TYPE_ALL  (RLS CUSTTPCD IN (KHCN + KHDN codes))
 (department role "1050 - …")      --Jinja RLS filter-->     brcd IN ('1050'), only on datasets
                                                             without an area column (no role)
 (always)                           --registration role-->   DSP_DATA_VIEWER
@@ -328,11 +328,11 @@ AUTH_ROLES_MAPPING = {
     "cn=dsp_data_analyst,ou=groups,dc=example,dc=com": ["DSP_DATA_ANALYST"],
     "cn=dsp_data_viewer,ou=groups,dc=example,dc=com": ["DSP_DATA_VIEWER"],
     # data roles, keyed "area:<value>" / "type:<value>"
-    "area:HN": ["AREA_HN"],
-    "area:HCM": ["AREA_HCM"],
-    "type:KHCN": ["RLS_TYPE_KHCN"],
-    "type:KHDN": ["RLS_TYPE_KHDN"],
-    "type:ALL": ["RLS_TYPE_ALL"],   # KHCN + KHDN codes; "all" works too (uppercased)
+    "area:HN": ["DSP_RLS_AREA_HN"],
+    "area:HCM": ["DSP_RLS_AREA_HCM"],
+    "type:KHCN": ["DSP_RLS_TYPE_KHCN"],
+    "type:KHDN": ["DSP_RLS_TYPE_KHDN"],
+    "type:ALL": ["DSP_RLS_TYPE_ALL"],   # KHCN + KHDN codes; "all" works too (uppercased)
 }
 AUTH_ROLES_SYNC_AT_LOGIN = True
 
@@ -368,7 +368,7 @@ branch (Part F):
   from the current user's roles, or `1 = 0` if there is none. Only values
   matching `[A-Za-z0-9_]` are used.
   - `user_role_filter(column, role_prefix)`: `user_role_filter('area',
-    'AREA_')` gives `area IN ('HN')` for a user with `AREA_HN`.
+    'DSP_RLS_AREA_')` gives `area IN ('HN')` for a user with `DSP_RLS_AREA_HN`.
   - `user_brcd_filter(column)`: the `<brcd>` of the user's department
     role(s), e.g. `brcd IN ('1050')`.
 - `ENABLE_TEMPLATE_PROCESSING` in `FEATURE_FLAGS`, so RLS clauses are
@@ -461,7 +461,7 @@ Flask-AppBuilder **does not create** roles named in `AUTH_ROLES_MAPPING`.
 A missing role is silently dropped from the user's roles at login:
 
 ```
-WARNING:flask_appbuilder.security.manager:Can't find role specified in AUTH_ROLES_MAPPING: AREA_HN
+WARNING:flask_appbuilder.security.manager:Can't find role specified in AUTH_ROLES_MAPPING: DSP_RLS_AREA_HN
 ```
 
 So all three kinds of role must exist before users log in:
@@ -470,7 +470,7 @@ So all three kinds of role must exist before users log in:
 |---|---|
 | `DSP_*` functional roles | Imported once from a roles export: `superset fab import-roles --path dsp_roles.json` (run in a Superset pod; [`data-access/roles/dsp_roles.json`](data-access/roles/dsp_roles.json)) |
 | `<brcd> - <deptcd> - <deptnm>` department roles | The [`dept-role-sync`](dept-role-sync/README.md) CronJob, every 15 minutes |
-| `AREA_*`, `RLS_TYPE_*` data roles | [`data-access/setup_rls.py`](data-access/README.md), together with their RLS filters (Part F) |
+| `DSP_RLS_AREA_*`, `DSP_RLS_TYPE_*` data roles | [`data-access/setup_rls.py`](data-access/README.md), together with their RLS filters (Part F) |
 
 Department and data roles carry **no permissions**. Users still get data,
 because:
@@ -508,15 +508,15 @@ filter would narrow "my area" to "my branch"):
 
 | Filter | Type | Roles | Group key | Clause |
 |---|---|---|---|---|
-| `RLS area: per user` | **Base** | excludes `Admin`, `DSP_APPLICATION_ADMIN` | `area` | `{{ user_role_filter('area', 'AREA_') }}` |
-| `RLS type = KHCN` | Regular | `RLS_TYPE_KHCN` | `custtpcd` | `CUSTTPCD IN (100, 300, 570)` |
-| `RLS type = KHDN` | Regular | `RLS_TYPE_KHDN` | `custtpcd` | `CUSTTPCD IN (200, 510, 520, 530, 540, 550, 560, 600, 700, 800)` |
-| `RLS type = ALL` | Regular | `RLS_TYPE_ALL` | `custtpcd` | `CUSTTPCD IN (<union of the two lists>)` |
+| `RLS area: per user` | **Base** | excludes `Admin`, `DSP_APPLICATION_ADMIN` | `area` | `{{ user_role_filter('area', 'DSP_RLS_AREA_') }}` |
+| `RLS type = KHCN` | Regular | `DSP_RLS_TYPE_KHCN` | `custtpcd` | `CUSTTPCD IN (100, 300, 570)` |
+| `RLS type = KHDN` | Regular | `DSP_RLS_TYPE_KHDN` | `custtpcd` | `CUSTTPCD IN (200, 510, 520, 530, 540, 550, 560, 600, 700, 800)` |
+| `RLS type = ALL` | Regular | `DSP_RLS_TYPE_ALL` | `custtpcd` | `CUSTTPCD IN (<union of the two lists>)` |
 | `RLS type: deny by default` | **Base** | excludes `Admin`, `DSP_APPLICATION_ADMIN` | `custtpcd` | `1 = 0` |
 | `RLS brcd: per user` | **Base** | excludes `Admin`, `DSP_APPLICATION_ADMIN` | `brcd` | `{{ user_brcd_filter('brcd') }}` |
 
 The two `per user` filters are Jinja templates that Superset renders per
-user: the area filter to `area IN ('<the user's AREA_* suffix>')`, the
+user: the area filter to `area IN ('<the user's DSP_RLS_AREA_* suffix>')`, the
 branch filter to `brcd IN ('<the user's brcd>')`, each `1 = 0` if the user
 has no value. One branch filter covers all ~1000 branches: there are no
 branch roles, and a new branch needs no setup. In *Settings → Row Level
@@ -533,9 +533,9 @@ How Superset combines them:
 
 The type code lists are in `rls_config.json`; `setup_rls.py` builds the
 `ALL` clause as their union, so a code in neither list stays hidden even
-from `RLS_TYPE_ALL`.
+from `DSP_RLS_TYPE_ALL`.
 
-So for dave (`AREA_HN`, `RLS_TYPE_KHCN`) the query gets
+So for dave (`DSP_RLS_AREA_HN`, `DSP_RLS_TYPE_KHCN`) the query gets
 `(area IN ('HN')) AND (1 = 0 OR CUSTTPCD IN (100, 300, 570))`. A user missing
 either attribute gets `1 = 0` for that group, which means no rows. Admins
 skip the Base filters and have no Regular ones, so they see everything. On
@@ -597,7 +597,7 @@ PASS  dave   SQL Lab: False
 ...
 PASS  dave   area dataset SQL has area IN ('HN'), no brcd
 PASS  dave   area-less dataset SQL has brcd IN ('1050'), no area
-PASS  ivan   no AREA_* role: no area IN (...) in SQL
+PASS  ivan   no DSP_RLS_AREA_* role: no area IN (...) in SQL
 PASS  cache  data: dave and jack get different cache keys
 PASS  cache  data: jack is not served dave's cached rows
 PASS  cache  data: caching is on (jack's repeat is a cache hit)
@@ -691,8 +691,8 @@ AUTH_ROLES_MAPPING = {
     "dsp_data_steward": ["DSP_DATA_STEWARD"],
     "dsp_data_analyst": ["DSP_DATA_ANALYST"],
     "dsp_data_viewer": ["DSP_DATA_VIEWER"],
-    "area:HN": ["AREA_HN"], "area:HCM": ["AREA_HCM"],
-    "type:KHCN": ["RLS_TYPE_KHCN"], "type:KHDN": ["RLS_TYPE_KHDN"], "type:ALL": ["RLS_TYPE_ALL"],
+    "area:HN": ["DSP_RLS_AREA_HN"], "area:HCM": ["DSP_RLS_AREA_HCM"],
+    "type:KHCN": ["DSP_RLS_TYPE_KHCN"], "type:KHDN": ["DSP_RLS_TYPE_KHDN"], "type:ALL": ["DSP_RLS_TYPE_ALL"],
 }
 
 OAUTH_PROVIDERS = [
@@ -789,12 +789,12 @@ RLS filters in the UI, dashboard grants, embedding, verification).
 **A complete, tested config for a real IdP** is in
 [`oidc/superset_config.py`](oidc/superset_config.py). Its IdP sends
 `brcd`, `deptcd`, `deptnm`, `areacd` and a `roles` list (with
-`DSP_*` and `RLS_TYPE_*` names), and the config:
+`DSP_*` and `DSP_RLS_TYPE_*` names), and the config:
 
 - maps `roles` through `AUTH_ROLES_MAPPING`;
 - assigns the department role by its `<brcd> - <deptcd> - ` prefix,
   creating it from `deptnm` if `dept-role-sync` hasn't yet;
-- assigns `AREA_<areacd>` (created on first login, no permissions);
+- assigns `DSP_RLS_AREA_<areacd>` (created on first login, no permissions);
 - provides the macros `user_brcd_filter`, `user_area_filter`,
   `user_role_filter`, `current_brcd`, `current_dep`, `current_regions`;
 - extends the cache-key fix to dataset SQL that calls those macros.
@@ -803,7 +803,7 @@ Tested on Superset 6.0 by logging in through its `oauth_user_info` with a
 fake IdP returning that claim shape: 17/17 checks (roles, macros,
 re-login, missing claims, unsafe values, cache keys). It keeps
 `AUTH_USER_REGISTRATION_ROLE = "Public"`: every user gets `Public`, so
-that role must have no permissions, and every user needs a `DSP_*` role
+that role must have no permissions, and every user needs a functional `DSP_*` role
 from the IdP's `roles` claim. FAB drops any
 extra fields returned from `oauth_user_info`, so every attribute must
 travel as a role.
@@ -874,7 +874,7 @@ Part C.
 
 **A user sees a granted dashboard, but every chart is empty** — RLS
 deny by default (Part F): the user is missing the `area` or `type`
-attribute, or has a value with no `AREA_*`/`RLS_TYPE_*` mapping. On datasets
+attribute, or has a value with no `DSP_RLS_AREA_*`/`DSP_RLS_TYPE_*` mapping. On datasets
 without `area`, the user has no department role (the branch filter
 renders `1 = 0`), or `ENABLE_TEMPLATE_PROCESSING` is off (the clause isn't
 rendered, and the query fails). Check their

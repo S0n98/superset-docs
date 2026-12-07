@@ -3,16 +3,16 @@ data access. Idempotent: run it after adding an area/type value or a dataset.
 
 For each "values" dimension (e.g. type -> column "CUSTTPCD") and each value
 (KHCN, KHDN, ALL):
-  role   <role_prefix><value>                    e.g. RLS_TYPE_KHCN
-  filter "RLS type = KHCN"  Regular, role RLS_TYPE_KHCN,
+  role   <role_prefix><value>                    e.g. DSP_RLS_TYPE_KHCN
+  filter "RLS type = KHCN"  Regular, role DSP_RLS_TYPE_KHCN,
          clause CUSTTPCD IN (100, 300, 570)
 plus, per dimension, one deny-by-default filter:
   filter "RLS type: deny by default"  Base, clause 1 = 0,
          excluded roles = unrestricted_roles (Admin, DSP_APPLICATION_ADMIN)
 
 Filters of one dimension share a group key, so Superset ORs them:
-  user with RLS_TYPE_KHCN    -> (1 = 0 OR CUSTTPCD IN (100, 300, 570)) -> KHCN rows
-  user without RLS_TYPE_*    -> (1 = 0)                                -> no rows
+  user with DSP_RLS_TYPE_KHCN    -> (1 = 0 OR CUSTTPCD IN (100, 300, 570)) -> KHCN rows
+  user without DSP_RLS_TYPE_*    -> (1 = 0)                                -> no rows
   unrestricted role          -> Base filter skipped                    -> all rows
 Different dimensions have different group keys and are ANDed.
 
@@ -26,14 +26,14 @@ A dimension with a "clause" (area, brcd) gets just one Base filter with
 that clause instead of the per-value filters above: a Jinja template that
 Superset renders per user from their roles (see JINJA_CONTEXT_ADDONS in the
 Superset values; needs ENABLE_TEMPLATE_PROCESSING):
-  {{ user_role_filter('area', 'AREA_') }} -> area IN ('HN')   from AREA_HN
+  {{ user_role_filter('area', 'DSP_RLS_AREA_') }} -> area IN ('HN')   from DSP_RLS_AREA_HN
   {{ user_brcd_filter('brcd') }}          -> brcd IN ('1050') from "1050 - 41 - ..."
 or 1 = 0 when the user has no such role. Unrestricted roles are excluded.
 Its "values", if any, still get their <role_prefix><value> roles.
 
 "values" can map each value to a code list (type: KHCN -> CUSTTPCD IN
 (100, 300, 570)). "all_values" (type: ["ALL"]) get the union of every list:
-RLS_TYPE_ALL sees KHCN and KHDN codes, but not codes in neither list.
+DSP_RLS_TYPE_ALL sees KHCN and KHDN codes, but not codes in neither list.
 
 Usage: python setup_rls.py [--config rls_config.json] [--dry-run]
 Env:   see ss_client.py (SUPERSET_URL, SUPERSET_USERNAME, ...)

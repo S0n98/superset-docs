@@ -15,7 +15,7 @@ every login:
 |---|---|---|---|---|
 | **Functional role** | `DSP_DATA_ANALYST` | group membership (`memberOf`) | What they can **do**: view, build, SQL Lab, manage | ✅ |
 | **Department role** | `1050 - 41 - Văn phòng Đoàn Thanh niên` | `brcd` + `department` | Which **dashboards** they can open | ✅ |
-| **Data roles** | `AREA_HN`, `RLS_TYPE_KHCN` | `area`, `type` | Which **rows** they see: `area IN ('HN') AND CUSTTPCD IN (100, 300, 570)` | ✅ |
+| **Data roles** | `DSP_RLS_AREA_HN`, `DSP_RLS_TYPE_KHCN` | `area`, `type` | Which **rows** they see: `area IN ('HN') AND CUSTTPCD IN (100, 300, 570)` | ✅ |
 
 `brcd` picks the department role. Rows are filtered by `area` and `type`:
 a user sees every branch of their area (R13). Datasets that have no `area`
@@ -51,7 +51,7 @@ create content.
 The OIDC setup ([`oidc/`](oidc/README.md)) keeps
 `AUTH_USER_REGISTRATION_ROLE = "Public"` instead. Every user then has
 `Public`, so it must have **no permissions**, and must never be granted a
-dashboard. What a user can do comes only from the `DSP_*` roles in the
+dashboard. What a user can do comes only from the functional `DSP_*` roles in the
 IdP's `roles` claim; a user without one can't open any dashboard (tested).
 
 **R4 ✅ A role must exist before it can be assigned.** Flask-AppBuilder does
@@ -60,15 +60,28 @@ kind of role has its creator:
 
 | Roles | Created by |
 |---|---|
-| `DSP_*` | One-time import from a roles export (`superset fab import-roles`) |
+| `DSP_*` (functional) | One-time import from a roles export (`superset fab import-roles`) |
 | `<brcd> - <deptcd> - <deptnm>` | `dept-role-sync` CronJob, every 15 min |
-| `AREA_*`, `RLS_TYPE_*` | `data-access/setup_rls.py` (together with their RLS filters) |
+| `DSP_RLS_AREA_*`, `DSP_RLS_TYPE_*` | `data-access/setup_rls.py` (together with their RLS filters) |
 
 **R5 ✅ Department and data roles carry no permissions.** Data reaches
 users through granted dashboards (R10) and is cut down by RLS (section 4).
 Only `Admin` and `DSP_APPLICATION_ADMIN` have dataset access of their own.
 
 ## 2. Functional roles (`DSP_*`)
+
+**Role naming.** Three kinds of roles, told apart by name:
+
+| Kind | Name | Permissions | Purpose |
+|---|---|---|---|
+| Functional | `DSP_*` except `DSP_RLS_*` (`DSP_DATA_VIEWER`, `DSP_APPLICATION_ADMIN`, ...) | Yes | What the user can do |
+| Data scope | `DSP_RLS_<dimension>_<value>` (`DSP_RLS_TYPE_KHCN`, `DSP_RLS_AREA_K11`) | **None** | Select RLS filters |
+| Department | `<brcd> - <deptcd> - <deptnm>` | **None** | Dashboard grants, branch RLS |
+
+Never give a `DSP_RLS_*` or department role permissions, and never
+grant a dashboard to a `DSP_*` role (functional or data).
+
+Below, `DSP_*` means the functional roles.
 
 **R6 ✅ Functional roles come from directory groups.**
 `AUTH_LDAP_GROUP_FIELD = "memberOf"`, mapped in `AUTH_ROLES_MAPPING`:
@@ -212,8 +225,8 @@ a new area value needs no new filter.
 | Type, group key | **Base**, `area` | **Base**, `brcd` |
 | Excluded roles | `Admin`, `DSP_APPLICATION_ADMIN` | same |
 | Datasets | with an `area` column | with `brcd` and **no** `area` |
-| Clause | `{{ user_role_filter('area', 'AREA_') }}` | `{{ user_brcd_filter('brcd') }}` |
-| Renders to | `area IN ('HN')`, from the user's `AREA_*` roles | `brcd IN ('1050')`, from the user's `<brcd> - <deptcd> - <deptnm>` role |
+| Clause | `{{ user_role_filter('area', 'DSP_RLS_AREA_') }}` | `{{ user_brcd_filter('brcd') }}` |
+| Renders to | `area IN ('HN')`, from the user's `DSP_RLS_AREA_*` roles | `brcd IN ('1050')`, from the user's `<brcd> - <deptcd> - <deptnm>` role |
 | No such role | `1 = 0`: no rows (fails closed) | same |
 
 A Base filter applies to everyone except its roles, so each Jinja filter
@@ -221,11 +234,11 @@ is its own deny-by-default: there are no separate `1 = 0` filters for area
 and branch.
 
 Superset users have no custom attributes, so the macros read **roles**:
-`AREA_*` roles still come from the `area` attribute at login (R14), and
+`DSP_RLS_AREA_*` roles still come from the `area` attribute at login (R14), and
 the branch comes from the department role. The macros are defined in the
 Superset values (`JINJA_CONTEXT_ADDONS`). They keep only values matching
 `[A-Za-z0-9_]`, so nothing user-controlled reaches the SQL (a role named
-`AREA_x;drop` is ignored). They need two settings:
+`DSP_RLS_AREA_x;drop` is ignored). They need two settings:
 
 - 📝 **`ENABLE_TEMPLATE_PROCESSING` is on.** Without it Superset doesn't
   render Jinja in RLS clauses. Side effect: Jinja also works in SQL Lab and
@@ -249,22 +262,22 @@ their values are few and stable. `type` has one Regular filter per value;
 
 | Attribute value | Role | Filter | Group key | Clause |
 |---|---|---|---|---|
-| `area: HN` | `AREA_HN` | `RLS area: per user` (Jinja, shared) | `area` | renders `area IN ('HN')` |
-| `area: HCM` | `AREA_HCM` | `RLS area: per user` (Jinja, shared) | `area` | renders `area IN ('HCM')` |
-| `type: KHCN` | `RLS_TYPE_KHCN` | `RLS type = KHCN` (Regular) | `custtpcd` | `CUSTTPCD IN (100, 300, 570)` |
-| `type: KHDN` | `RLS_TYPE_KHDN` | `RLS type = KHDN` (Regular) | `custtpcd` | `CUSTTPCD IN (200, 510, 520, 530, 540, 550, 560, 600, 700, 800)` |
-| `type: ALL` | `RLS_TYPE_ALL` | `RLS type = ALL` (Regular) | `custtpcd` | `CUSTTPCD IN (<both lists>)` |
+| `area: HN` | `DSP_RLS_AREA_HN` | `RLS area: per user` (Jinja, shared) | `area` | renders `area IN ('HN')` |
+| `area: HCM` | `DSP_RLS_AREA_HCM` | `RLS area: per user` (Jinja, shared) | `area` | renders `area IN ('HCM')` |
+| `type: KHCN` | `DSP_RLS_TYPE_KHCN` | `RLS type = KHCN` (Regular) | `custtpcd` | `CUSTTPCD IN (100, 300, 570)` |
+| `type: KHDN` | `DSP_RLS_TYPE_KHDN` | `RLS type = KHDN` (Regular) | `custtpcd` | `CUSTTPCD IN (200, 510, 520, 530, 540, 550, 560, 600, 700, 800)` |
+| `type: ALL` | `DSP_RLS_TYPE_ALL` | `RLS type = ALL` (Regular) | `custtpcd` | `CUSTTPCD IN (<both lists>)` |
 
 **R14a ✅ Customer type is a list of `CUSTTPCD` codes** (2026-11-18):
 
 | Role | Sees | Codes |
 |---|---|---|
-| `RLS_TYPE_KHCN` | KHCN records (Xem bản ghi KHCN) | 100, 300, 570 |
-| `RLS_TYPE_KHDN` | KHDN records (Xem bản ghi KHDN) | 200, 510, 520, 530, 540, 550, 560, 600, 700, 800 |
-| `RLS_TYPE_ALL` | KHCN and KHDN (union of both lists) | all 13 codes above |
+| `DSP_RLS_TYPE_KHCN` | KHCN records (Xem bản ghi KHCN) | 100, 300, 570 |
+| `DSP_RLS_TYPE_KHDN` | KHDN records (Xem bản ghi KHDN) | 200, 510, 520, 530, 540, 550, 560, 600, 700, 800 |
+| `DSP_RLS_TYPE_ALL` | KHCN and KHDN (union of both lists) | all 13 codes above |
 
 - `ALL` is the **union of the two lists, not "every row"**: a code in
-  neither list (e.g. a new code) is hidden from `RLS_TYPE_ALL` users too,
+  neither list (e.g. a new code) is hidden from `DSP_RLS_TYPE_ALL` users too,
   until it's added to a list. Tested with a code-999 row: `kim` (type
   `all`) doesn't see it; only `Admin`/`DSP_APPLICATION_ADMIN` do.
 - The lists live in `data-access/rls_config.json` (`"values": {"KHCN":

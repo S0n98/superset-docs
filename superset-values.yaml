@@ -58,9 +58,9 @@ configOverrides:
     #   brcd + department   -> "<brcd> - <deptcd> - <deptnm>" role, synced
     #                          from the department API by dept-role-sync;
     #                          grants dashboards (DASHBOARD_RBAC)
-    #   area                -> AREA_<area> role -> RLS  area IN ('<area>'), one
-    #                          Jinja filter reading the user's AREA_* roles
-    #   type                -> RLS_TYPE_<type> role -> RLS  CUSTTPCD IN (<codes
+    #   area                -> DSP_RLS_AREA_<area> role -> RLS  area IN ('<area>'), one
+    #                          Jinja filter reading the user's DSP_RLS_AREA_* roles
+    #   type                -> DSP_RLS_TYPE_<type> role -> RLS  CUSTTPCD IN (<codes
     #                          of KHCN / KHDN>); ALL -> union of both lists
     #   (department role)   -> its <brcd> -> RLS  brcd = '<brcd>', one Jinja
     #                          filter, only on datasets without an area column
@@ -79,11 +79,11 @@ configOverrides:
         "cn=dsp_data_analyst,ou=groups,dc=example,dc=com": ["DSP_DATA_ANALYST"],
         "cn=dsp_data_viewer,ou=groups,dc=example,dc=com": ["DSP_DATA_VIEWER"],
         # row-level security, from the area / type attributes
-        "area:HN": ["AREA_HN"],
-        "area:HCM": ["AREA_HCM"],
-        "type:KHCN": ["RLS_TYPE_KHCN"],
-        "type:KHDN": ["RLS_TYPE_KHDN"],
-        "type:ALL": ["RLS_TYPE_ALL"],   # KHCN + KHDN codes
+        "area:HN": ["DSP_RLS_AREA_HN"],
+        "area:HCM": ["DSP_RLS_AREA_HCM"],
+        "type:KHCN": ["DSP_RLS_TYPE_KHCN"],
+        "type:KHDN": ["DSP_RLS_TYPE_KHDN"],
+        "type:ALL": ["DSP_RLS_TYPE_ALL"],   # KHCN + KHDN codes
     }
 
     AUTH_ROLES_SYNC_AT_LOGIN = True
@@ -95,7 +95,7 @@ configOverrides:
     # Per-user RLS macros. Each RLS filter's clause is one Jinja call (in
     # double braces; not written out here because Helm's tpl would
     # evaluate it), rendered per user from their roles:
-    #   user_role_filter('area', 'AREA_')  -> area IN ('HN')    (AREA_HN role)
+    #   user_role_filter('area', 'DSP_RLS_AREA_')  -> area IN ('HN')    (DSP_RLS_AREA_HN role)
     #   user_brcd_filter('brcd')           -> brcd IN ('1050')  ("1050 - 41 - ..." role)
     # No matching role -> 1 = 0 (no rows). Needs ENABLE_TEMPLATE_PROCESSING.
     _DEPT_ROLE_BRCD = _re.compile(r"^([A-Za-z0-9]+) - \S+ - ")

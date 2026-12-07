@@ -10,10 +10,21 @@ What you end up with:
 | Who | Gets | From |
 |---|---|---|
 | Every user | `Public` (no permissions) | `AUTH_USER_REGISTRATION_ROLE` |
-| Users with `DSP_*` in the `roles` claim | What they can do (view, create, admin) | `AUTH_ROLES_MAPPING` |
+| Users with functional `DSP_*` roles in the `roles` claim | What they can do (view, create, admin) | `AUTH_ROLES_MAPPING` |
 | Users with `brcd` + `deptcd` claims | Department role `<brcd> - <deptcd> - <deptnm>` -> the dashboards granted to it, and their branch's rows | Prefix lookup at login |
-| Users with an `areacd` claim | `AREA_<areacd>` -> their area's rows | Created at login |
-| Users with `RLS_TYPE_*` in the `roles` claim | Customer-type rows (`KHCN`, `KHDN`, or both) | `AUTH_ROLES_MAPPING` |
+| Users with an `areacd` claim | `DSP_RLS_AREA_<areacd>` -> their area's rows | Created at login |
+| Users with `DSP_RLS_TYPE_*` in the `roles` claim | Customer-type rows (`KHCN`, `KHDN`, or both) | `AUTH_ROLES_MAPPING` |
+
+**Role naming.** Three kinds of roles, told apart by name:
+
+| Kind | Name | Permissions | Purpose |
+|---|---|---|---|
+| Functional | `DSP_*` except `DSP_RLS_*` (`DSP_DATA_VIEWER`, `DSP_APPLICATION_ADMIN`, ...) | Yes | What the user can do |
+| Data scope | `DSP_RLS_<dimension>_<value>` (`DSP_RLS_TYPE_KHCN`, `DSP_RLS_AREA_K11`) | **None** | Select RLS filters |
+| Department | `<brcd> - <deptcd> - <deptnm>` | **None** | Dashboard grants, branch RLS |
+
+Never give a `DSP_RLS_*` or department role permissions, and never
+grant a dashboard to a `DSP_*` role (functional or data).
 
 The IdP's userinfo must look like this (the shape the config was tested
 with):
@@ -22,14 +33,14 @@ with):
 {'username': 'sondanghoang', 'email': '...', 'fullName': 'Đặng Hoàng Sơn',
  'brcd': 1050, 'deptcd': '14', 'deptnm': 'Trung tâm tài trợ thương mại',
  'areacd': 'K11', 'area': 'Khối văn phòng',
- 'roles': ['DSP_DATA_VIEWER', 'RLS_TYPE_KHCN']}
+ 'roles': ['DSP_DATA_VIEWER', 'DSP_RLS_TYPE_KHCN']}
 ```
 
 Steps:
 
 1. [Configure Superset](#step-1--configure-superset)
 2. [Create the functional roles (`DSP_*`)](#step-2--create-the-functional-roles-dsp_)
-3. [Create the customer-type roles (`RLS_TYPE_*`)](#step-3--create-the-customer-type-roles-rls_type_)
+3. [Create the customer-type roles (`DSP_RLS_TYPE_*`)](#step-3--create-the-customer-type-roles-dsp_rls_type_)
 4. [Create the department roles](#step-4--create-the-department-roles)
 5. [First login: check a user's roles](#step-5--first-login-check-a-users-roles)
 6. [Create the Row Level Security filters](#step-6--create-the-row-level-security-filters)
@@ -59,7 +70,7 @@ into your deployment and replace the placeholder hostnames
 | `AUTH_TYPE` | `AUTH_OAUTH` | Login through the IdP |
 | `AUTH_USER_REGISTRATION_ROLE` | `"Public"` | Added to every user at every login. **Keep the `Public` role empty** (step 2.3) |
 | `AUTH_ROLES_SYNC_AT_LOGIN` | `True` | Roles are recomputed from the claims at every login; roles added by hand in Superset are removed |
-| `AUTH_ROLES_MAPPING` | `DSP_*`, `RLS_TYPE_*` | `roles` claim value -> Superset role |
+| `AUTH_ROLES_MAPPING` | functional `DSP_*`, `DSP_RLS_TYPE_*` | `roles` claim value -> Superset role |
 | `FEATURE_FLAGS` | `DASHBOARD_RBAC`, `ENABLE_TEMPLATE_PROCESSING`, `EMBEDDED_SUPERSET` | Dashboard grants by role; Jinja in RLS clauses; embedding |
 | `JINJA_CONTEXT_ADDONS` | `user_brcd_filter`, `user_area_filter`, `user_role_filter`, `current_brcd`, `current_dep`, `current_regions` | Macros used in RLS clauses (step 6) and dataset SQL |
 | `CUSTOM_SECURITY_MANAGER` | `CustomSecurityManager` | Maps the claims to roles; fixes the chart cache key per user |
@@ -104,22 +115,29 @@ on it is given to everyone, including dataset access that would open every
 dashboard without roles (step 7.3). Also make sure `PUBLIC_ROLE_LIKE` is not
 set in the config.
 
-A user whose `roles` claim has no `DSP_*` role ends up with only `Public`
+A user whose `roles` claim has no functional `DSP_*` role (`DSP_RLS_*`
+roles don't count) ends up with only `Public`
 (plus department and area roles) and can't open any dashboard. That is
 intended: every real user needs at least `DSP_DATA_VIEWER` from the IdP.
 
 ---
 
-## Step 3 — Create the customer-type roles (`RLS_TYPE_*`)
+## Step 3 — Create the customer-type roles (`DSP_RLS_TYPE_*`)
 
 *Settings → List Roles → +*, three times, **no permissions**:
 
-- `RLS_TYPE_KHCN`
-- `RLS_TYPE_KHDN`
-- `RLS_TYPE_ALL`
+- `DSP_RLS_TYPE_KHCN`
+- `DSP_RLS_TYPE_KHDN`
+- `DSP_RLS_TYPE_ALL`
 
 They only select RLS filters (step 6.3). The IdP must send them in the
-`roles` claim. Because roles are re-synced at every login, a `RLS_TYPE_*`
+`roles` claim, with exactly these names.
+
+If the IdP or Superset still uses older names (`RLS_TYPE_*`, `AREA_*`),
+rename the roles in place in Superset (*edit* the role, change the name)
+and change the IdP at the same time. Old `AREA_*` roles are not reused:
+users get `DSP_RLS_AREA_*` at their next login, after which the old ones
+can be deleted. Because roles are re-synced at every login, a `DSP_RLS_TYPE_*`
 role added to a user by hand in Superset is removed at their next login.
 
 ---
@@ -176,15 +194,15 @@ writes codes differently (`"01050"`, `"014"`), users won't match their role.
 
 1. Log in through the IdP as a normal user.
 2. As an admin, open *Settings → List Users* and find the user. Expected
-   for the example claims (with `roles: ['DSP_DATA_VIEWER', 'RLS_TYPE_KHCN']`):
+   for the example claims (with `roles: ['DSP_DATA_VIEWER', 'DSP_RLS_TYPE_KHCN']`):
 
    | Role | From |
    |---|---|
    | `DSP_DATA_VIEWER` | `roles` claim |
-   | `RLS_TYPE_KHCN` | `roles` claim |
+   | `DSP_RLS_TYPE_KHCN` | `roles` claim |
    | `Public` | registration role |
    | `1050 - 14 - Trung tâm tài trợ thương mại` | `brcd` + `deptcd` |
-   | `AREA_K11` | `areacd` |
+   | `DSP_RLS_AREA_K11` | `areacd` |
 
 3. If something is missing, the web pod log shows what the IdP sent and what
    was mapped:
@@ -244,13 +262,13 @@ same datasets (every dataset with the type column):
 
 | Name | Filter Type | Roles | Clause |
 |---|---|---|---|
-| `RLS type = KHCN` | Regular | `RLS_TYPE_KHCN` | `CUSTTPCD IN (4, 5, 6)` |
-| `RLS type = KHDN` | Regular | `RLS_TYPE_KHDN` | `CUSTTPCD IN (1, 2, 3)` |
-| `RLS type = ALL` | Regular | `RLS_TYPE_ALL` | `CUSTTPCD IN (1, 2, 3, 4, 5, 6)` |
+| `RLS type = KHCN` | Regular | `DSP_RLS_TYPE_KHCN` | `CUSTTPCD IN (4, 5, 6)` |
+| `RLS type = KHDN` | Regular | `DSP_RLS_TYPE_KHDN` | `CUSTTPCD IN (1, 2, 3)` |
+| `RLS type = ALL` | Regular | `DSP_RLS_TYPE_ALL` | `CUSTTPCD IN (1, 2, 3, 4, 5, 6)` |
 | `RLS type: deny by default` | Base | `Admin`, `DSP_APPLICATION_ADMIN` (excluded) | `1 = 0` |
 
 A KHCN user gets `(1 = 0 OR CUSTTPCD IN (4, 5, 6))`; a user with no
-`RLS_TYPE_*` role gets `1 = 0`. `ALL` is the union of the lists, so a code
+`DSP_RLS_TYPE_*` role gets `1 = 0`. `ALL` is the union of the lists, so a code
 in neither list stays hidden. If the column is text, quote the codes:
 `CUSTTPCD IN ('4', '5', '6')`.
 
@@ -269,8 +287,8 @@ in SQL Lab; only those two roles have SQL Lab.
 1. Open the dashboard → *… → Edit properties*.
 2. **Roles:** add the department role(s) that should see it, e.g.
    `1050 - 14 - Trung tâm tài trợ thương mại`.
-   - **Only department roles.** Never `DSP_*`, `Public`, `AREA_*` or
-     `RLS_TYPE_*`. Everyone has `Public`, and a dashboard granted to a role
+   - **Only department roles.** Never `DSP_*`, `Public`, `DSP_RLS_AREA_*` or
+     `DSP_RLS_TYPE_*`. Everyone has `Public`, and a dashboard granted to a role
      everyone has is open to everyone.
 3. **Owners:** owners always see the dashboard. Don't add viewers as owners.
 4. Save, then **Publish** it (toggle *Draft* → *Published*). A draft is
@@ -392,7 +410,7 @@ checks.
 - roles for the example user;
 - matching an existing department role by prefix, and creating a missing one;
 - re-login without duplicate roles;
-- a user with no `DSP_*` role can't read dashboards;
+- a user with no functional `DSP_*` role can't read dashboards;
 - missing claims and unsafe area codes;
 - rendered macros;
 - per-user cache keys.

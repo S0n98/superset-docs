@@ -7,7 +7,7 @@ talk to Superset's REST API.
 ```
 data-access/
 ├── ss_client.py          shared Superset API client (login, CSRF, paging)
-├── setup_rls.py          AREA_*/RLS_TYPE_* roles + RLS filters, branch filter (production)
+├── setup_rls.py          DSP_RLS_AREA_*/DSP_RLS_TYPE_* roles + RLS filters, branch filter (production)
 ├── rls_config.json       its config: dimensions, values, unrestricted roles
 ├── roles/dsp_roles.json  the DSP_* functional roles (from the system export)
 └── demo/
@@ -49,7 +49,7 @@ python3 setup_rls.py
 For each `values` dimension without a `clause` (`type`) and each of its
 values, it ensures:
 
-- the role `<role_prefix><value>` (e.g. `RLS_TYPE_KHCN`);
+- the role `<role_prefix><value>` (e.g. `DSP_RLS_TYPE_KHCN`);
 - a Regular filter for that role: `<column> IN (<codes>)` when `values`
   maps each value to a code list (as for `type`), else `<column> =
   '<value>'`;
@@ -65,8 +65,8 @@ The three dimensions in `rls_config.json`:
 
 | Dimension | Column | Roles | Filter | Datasets |
 |---|---|---|---|---|
-| `area` | `area` | `AREA_HN`, `AREA_HCM` | Jinja: `{{ user_role_filter('area', 'AREA_') }}` | with `area` |
-| `type` | `CUSTTPCD` | `RLS_TYPE_KHCN`, `RLS_TYPE_KHDN`, `RLS_TYPE_ALL` | one Regular per value + Base `1 = 0` | with `CUSTTPCD` (matched case-insensitively) |
+| `area` | `area` | `DSP_RLS_AREA_HN`, `DSP_RLS_AREA_HCM` | Jinja: `{{ user_role_filter('area', 'DSP_RLS_AREA_') }}` | with `area` |
+| `type` | `CUSTTPCD` | `DSP_RLS_TYPE_KHCN`, `DSP_RLS_TYPE_KHDN`, `DSP_RLS_TYPE_ALL` | one Regular per value + Base `1 = 0` | with `CUSTTPCD` (matched case-insensitively) |
 | `brcd` | `brcd` | none | Jinja: `{{ user_brcd_filter('brcd') }}` | with `brcd` and **without** `area` (`"unless_columns": ["area"]`) |
 
 A dimension with a `clause` gets, instead of the per-value filters, just
@@ -75,8 +75,8 @@ one Base filter `RLS <name>: per user` with that clause, excluding
 Superset renders the Jinja per user with macros defined in the Superset
 values (`JINJA_CONTEXT_ADDONS`):
 
-- `user_role_filter('area', 'AREA_')` → `area IN ('HN')` from the user's
-  `AREA_*` roles;
+- `user_role_filter('area', 'DSP_RLS_AREA_')` → `area IN ('HN')` from the user's
+  `DSP_RLS_AREA_*` roles;
 - `user_brcd_filter('brcd')` → `brcd IN ('1050')` from the user's
   department role, so ~1000 branches need no roles or setup;
 - either → `1 = 0` if the user has no such role.
@@ -96,11 +96,19 @@ branches need nothing.
 It never deletes: a filter for a value that was dropped from the config
 stays until removed by hand.
 
+**Migrating from the old role names** (`AREA_*`, `TYPE_*`, `RLS_TYPE_*`,
+`DSP_TYPE_*` → `DSP_RLS_AREA_*`, `DSP_RLS_TYPE_*`): rename each role in
+place (*Settings → List Roles → edit*, or `PUT /api/v1/security/roles/<id>`
+with the new name) so its id, user assignments and filter links are kept.
+Then roll out the new `AUTH_ROLES_MAPPING` and re-run this script, which
+updates the area filter's Jinja clause to the new prefix. Done this way on
+the test cluster (role ids 185–188, 191 kept; 100/100 checks after).
+
 Adding a value, e.g. area `DN`:
 
 1. Add `"DN"` to the `area` values in `rls_config.json` and run the
    script.
-2. Add `"area:DN": ["AREA_DN"]` to `AUTH_ROLES_MAPPING` in the Superset
+2. Add `"area:DN": ["DSP_RLS_AREA_DN"]` to `AUTH_ROLES_MAPPING` in the Superset
    Helm values and roll out.
 
 Until both are done, users with `area: DN` see no rows (fail closed).
@@ -134,7 +142,7 @@ python3 demo/test_access.py      # all users; or: test_access.py dave bob
   | 1060 | HCM | 510 | KHDN | 400 |
   | 1050 | HN | 999 | neither list | 10 |
 
-  The code-999 row checks that `RLS_TYPE_ALL` is the union of the two
+  The code-999 row checks that `DSP_RLS_TYPE_ALL` is the union of the two
   lists, not "everything": only Admin and `DSP_APPLICATION_ADMIN` see it.
 
 - **charts** `Demo - rows` (table) and `Demo - total amount` (big number)
@@ -241,7 +249,7 @@ PASS  kim    create content: False
 PASS  kim    SQL Lab: False
 PASS  dave   area dataset SQL has area IN ('HN'), no brcd
 PASS  dave   area-less dataset SQL has brcd IN ('1050'), no area
-PASS  ivan   no AREA_* role: no area IN (...) in SQL
+PASS  ivan   no DSP_RLS_AREA_* role: no area IN (...) in SQL
 PASS  kim    type ALL renders the union of KHCN and KHDN codes
 PASS  cache  data: dave and jack get different cache keys
 PASS  cache  data: jack is not served dave's cached rows

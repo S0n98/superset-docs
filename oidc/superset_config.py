@@ -1,6 +1,6 @@
 """Superset config for an OIDC IdP ("iam-mis") whose userinfo returns:
   {'username': ..., 'email': ..., 'fullName': ..., 'brcd': 1050,
-   'roles': ['DSP_DATA_VIEWER', 'RLS_TYPE_KHCN', ...], 'deptcd': '14',
+   'roles': ['DSP_DATA_VIEWER', 'DSP_RLS_TYPE_KHCN', ...], 'deptcd': '14',
    'deptnm': '...', 'areacd': 'K11', 'area': '...'}
 Hostnames are placeholders. Tested on Superset 6.0 with a fake IdP
 returning that shape (17/17 checks, 2026-12-07). Setup guide: oidc/README.md.
@@ -77,9 +77,16 @@ AUTH_USER_REGISTRATION = True
 
 # Added to EVERY user at every login, on top of the mapped roles. Keep the
 # Public role WITHOUT permissions: whatever it gets, every user gets. What a
-# user can do comes from the DSP_* roles in the "roles" claim; a user with
-# no DSP_* role can't open anything. Don't use Public as the embedded guest
-# role either (GUEST_ROLE_NAME, see oidc/README.md step 8).
+# user can do comes from the functional DSP_* roles in the "roles" claim
+# (DSP_DATA_*, DSP_APPLICATION_ADMIN, ...); a user without one can't open
+# anything. Don't use Public as the embedded guest role either
+# (GUEST_ROLE_NAME, see oidc/README.md step 8).
+#
+# Role naming:
+#   DSP_* (not DSP_RLS_*)          functional, has permissions
+#   DSP_RLS_<dimension>_<value>    data scope, NO permissions, selects RLS
+#                                  (DSP_RLS_TYPE_KHCN, DSP_RLS_AREA_K11)
+#   <brcd> - <deptcd> - <deptnm>   department, NO permissions, dashboard grants
 AUTH_USER_REGISTRATION_ROLE = "Public"
 AUTH_ROLES_SYNC_AT_LOGIN = True        # roles are recomputed from the claims at every login
 
@@ -93,9 +100,9 @@ AUTH_ROLES_MAPPING = {
     "DSP_DATA_VIEWER": ["DSP_DATA_VIEWER"],
     # Customer-type RLS: the IdP sends these in "roles" too. Their filters
     # (column IN (codes)) are created in Superset by setup_rls.py.
-    "RLS_TYPE_KHCN": ["RLS_TYPE_KHCN"],
-    "RLS_TYPE_KHDN": ["RLS_TYPE_KHDN"],
-    "RLS_TYPE_ALL": ["RLS_TYPE_ALL"],
+    "DSP_RLS_TYPE_KHCN": ["DSP_RLS_TYPE_KHCN"],
+    "DSP_RLS_TYPE_KHDN": ["DSP_RLS_TYPE_KHDN"],
+    "DSP_RLS_TYPE_ALL": ["DSP_RLS_TYPE_ALL"],
 }
 
 logger.info("AUTH_ROLES_MAPPING=%s", AUTH_ROLES_MAPPING)
@@ -144,23 +151,23 @@ OAUTH_PROVIDERS = [
 # that drives access is carried by a role:
 #
 #   claim                  role                                 used for
-#   roles                  DSP_* (AUTH_ROLES_MAPPING)           what the user can do
+#   roles                  functional DSP_* (AUTH_ROLES_MAPPING) what the user can do
 #   brcd + deptcd + deptnm "<brcd> - <deptcd> - <deptnm>"       dashboards (DASHBOARD_RBAC),
 #                                                               branch RLS
-#   areacd                 AREA_<areacd>                        area RLS
-#   roles: RLS_TYPE_*      RLS_TYPE_KHCN / KHDN / ALL           customer-type RLS
+#   areacd                 DSP_RLS_AREA_<areacd>                        area RLS
+#   roles: DSP_RLS_TYPE_*      DSP_RLS_TYPE_KHCN / KHDN / ALL           customer-type RLS
 #
 # Department roles are normally created by the dept-role-sync job (so
 # dashboards can be granted before anyone logs in). If a user's department
 # role does not exist yet, it is created at login from the claims; the sync
-# job later finds it by its "<brcd> - <deptcd> - " prefix. AREA_* roles are
+# job later finds it by its "<brcd> - <deptcd> - " prefix. DSP_RLS_AREA_* roles are
 # created at login: they hold no permissions, they only carry the code.
 #
 # NOTE: no double curly braces anywhere in this file -- if it is placed in
 # the Helm chart's configOverrides, Helm renders it with tpl first.
 
 DEPT_ROLE_CREATE_AT_LOGIN = True
-AREA_ROLE_PREFIX = "AREA_"
+AREA_ROLE_PREFIX = "DSP_RLS_AREA_"
 ROLE_NAME_MAX = 64  # ab_role.name is varchar(64); same truncation as dept-role-sync
 
 _DEPT_ROLE = re.compile(r"^([A-Za-z0-9]+) - ([A-Za-z0-9]+) - ")
@@ -205,7 +212,7 @@ def user_brcd_filter(column="brcd"):
 
 
 def user_area_filter(column="areacd"):
-    """RLS: areacd IN ('K11') from the user's AREA_* role."""
+    """RLS: areacd IN ('K11') from the user's DSP_RLS_AREA_* role."""
     return _in_predicate(column, _prefixed(AREA_ROLE_PREFIX))
 
 
@@ -282,7 +289,7 @@ class CustomSecurityManager(SupersetSecurityManager):
             "last_name": " ".join(parts[:-1]),
             "email": me.get("email"),
 
-            # IMPORTANT: DSP_* / RLS_TYPE_* names + dept:/deptnm:/area: keys
+            # IMPORTANT: DSP_* / DSP_RLS_TYPE_* names + dept:/deptnm:/area: keys
             "role_keys": role_keys,
         }
 
