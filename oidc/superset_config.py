@@ -6,75 +6,67 @@ Hostnames are placeholders. Tested on Superset 6.0 with a fake IdP
 returning that shape (17/17 checks, 2026-12-07). Setup guide: oidc/README.md.
 """
 import logging
-logger = logging.getLogger(__name__)
 import os
+import re
+import sys
+from datetime import timedelta
+
+import oracledb
+from flask import g
+from flask_appbuilder.security.manager import AUTH_OAUTH
+from superset.security import SupersetSecurityManager
+
+logger = logging.getLogger(__name__)
+
+# ============================================================
+# SECRETS (Vault Agent file: one KEY====value per line)
+# ============================================================
 
 def load_vault_secrets():
     path = "/vault/secrets/superset"
-
     if not os.path.exists(path):
         return
-
     with open(path) as f:
         for line_number, line in enumerate(f, 1):
             line = line.strip()
-
             if not line or line.startswith("#"):
-              continue
-
+                continue
             if "====" not in line:
-              raise RuntimeError(
-                f"Invalid Vault secret format at line {line_number}")
-
-            key, value = line.strip().split("====", 1)
+                raise RuntimeError(f"Invalid Vault secret format at line {line_number}")
+            key, value = line.split("====", 1)
             os.environ[key.strip()] = value.strip()
+
 
 load_vault_secrets()
 
 CLIENT_SECRET = os.environ["CLIENT_SECRET"]
 
-# session expire 10 min
+# ============================================================
+# ORACLE: python-oracledb registered as cx_Oracle
+# ============================================================
 
-from datetime import timedelta
-from flask import g, session, Flask
-#from redis import Redis
+oracledb.version = "8.3.0"
+sys.modules["cx_Oracle"] = oracledb
 
-# ----- Session storage -----
-
-#SESSION_SERVER_SIDE = True
-#SESSION_TYPE = "redis"
-
-#SESSION_REDIS = Redis(
-#    host="superset-uat-redis-headless",
-#    port=6379,
-#    db=0,
-#)
-
-
-# ----- 10-minute idle timeout -----
+# ============================================================
+# SESSION
+# ============================================================
+# The signed session cookie is rejected 100 minutes after it was last
+# written. Superset never marks sessions permanent, so
+# SESSION_REFRESH_EACH_REQUEST does not extend it on activity: this is a
+# limit counted from the last session change, not an idle timeout.
 
 PERMANENT_SESSION_LIFETIME = timedelta(minutes=100)
 SESSION_REFRESH_EACH_REQUEST = True
+SESSION_COOKIE_SECURE = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_USE_SIGNER = True
+SESSION_COOKIE_SAMESITE = "Lax"
 
-#def make_session_permanent():
-#    session.permanent = True
+WTF_CSRF_ENABLED = True
 
-#def FLASK_APP_MUTATOR(app: Flask) -> None:
-#    app.before_request_funcs.setdefault(None, []).append(
-#        make_session_permanent
-#    )
-
-import logging
-import re
-#import urllib3
-#import requests
-
-from flask_appbuilder.security.manager import AUTH_OAUTH
-from superset.security import SupersetSecurityManager
-
-#urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-logger = logging.getLogger(__name__)
+ENABLE_PROXY_FIX = True
+PROXY_FIX_NUM_PROXIES = 1
 
 # ============================================================
 # AUTH CONFIG
@@ -90,20 +82,6 @@ AUTH_USER_REGISTRATION = True
 # role either (GUEST_ROLE_NAME, see oidc/README.md step 8).
 AUTH_USER_REGISTRATION_ROLE = "Public"
 AUTH_ROLES_SYNC_AT_LOGIN = True        # roles are recomputed from the claims at every login
-
-ENABLE_PROXY_FIX = True
-PROXY_FIX_NUM_PROXIES = 1
-
-#PREFERRED_URL_SCHEME = "https"
-
-SESSION_COOKIE_SECURE = True
-SESSION_COOKIE_HTTPONLY = True
-SESSION_USE_SIGNER = True
-SESSION_COOKIE_SAMESITE = "Lax"
-
-WTF_CSRF_ENABLED = True
-
-#OVERWRITE_REDIRECT_URI = "https://superset.example.com/oauth-authorized/iam-mis"
 
 # Keys are values of the "roles" claim.
 AUTH_ROLES_MAPPING = {
@@ -121,10 +99,6 @@ AUTH_ROLES_MAPPING = {
 }
 
 logger.info("AUTH_ROLES_MAPPING=%s", AUTH_ROLES_MAPPING)
-
-#WTF_CSRF_EXEMPT_LIST = [
-#    "superset.views.core.log",
-#]
 
 # ============================================================
 # OIDC PROVIDER
@@ -378,9 +352,3 @@ CUSTOM_SECURITY_MANAGER = CustomSecurityManager
 
 DEBUG = True
 LOG_LEVEL = "DEBUG"
-
-import sys
-import oracledb
-oracledb.version = "8.3.0"
-sys.modules["cx_Oracle"] = oracledb
-import cx_Oracle
