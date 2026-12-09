@@ -2,10 +2,13 @@
 # Service, credentials in a chart-created Secret. Pass the password with
 #   --set credentials.supersetPassword=...
 deptApi:
-  url: http://192.168.2.100:8091/api/departments
+  url: http://192.168.2.100:8091/api/v1/departments/all
+  excludeBrcd: ["1000"]
+  authHeader: x-api-key
+  authScheme: ""
 superset:
   url: http://superset.default.svc.cluster.local:8088
   authProvider: ldap
 credentials:
-  deptApiToken: dept-api-test-token
+  deptApiToken: dept-api-test-key
   supersetUsername: admin

@@ -1,24 +1,42 @@
-"""Fake department API. Serves departments.json, re-read on every request
-so editing the file simulates the upstream system renaming a department."""
+"""Fake department API, shaped like the real one:
+
+    GET /api/v1/departments/all?pageIndex=0&pageSize=100   (header x-api-key)
+    -> {"success": true, "message": "...", "data": {"currentPage": 0,
+        "totalItems": N, "totalPages": P, "results": [...]}}
+
+departments.json is a plain list of departments, re-read on every request,
+so editing it simulates the upstream system renaming a department."""
 import json
+import math
 import os
 import ssl
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 DATA_FILE = os.environ.get("DATA_FILE", "/data/departments.json")
-API_TOKEN = os.environ.get("API_TOKEN", "")
+API_KEY = os.environ.get("API_KEY", "")
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        if self.path.rstrip("/") == "/health":
+        url = urlsplit(self.path)
+        if url.path.rstrip("/") == "/health":
             return self._send(200, {"status": "ok"})
-        if self.path.split("?")[0].rstrip("/") != "/api/departments":
+        if url.path.rstrip("/") != "/api/v1/departments/all":
             return self._send(404, {"success": False, "message": "not found"})
-        if API_TOKEN and self.headers.get("Authorization") != f"Bearer {API_TOKEN}":
+        if API_KEY and self.headers.get("x-api-key") != API_KEY:
             return self._send(401, {"success": False, "message": "unauthorized"})
+        query = parse_qs(url.query)
+        page = int(query.get("pageIndex", ["0"])[0])
+        size = int(query.get("pageSize", ["10"])[0])
         with open(DATA_FILE, encoding="utf-8") as f:
-            return self._send(200, json.load(f))
+            departments = json.load(f)
+        return self._send(200, {"success": True, "message": "Thành công", "data": {
+            "currentPage": page,
+            "totalItems": len(departments),
+            "totalPages": math.ceil(len(departments) / size),
+            "results": departments[page * size:(page + 1) * size],
+        }})
 
     def _send(self, status, body):
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")

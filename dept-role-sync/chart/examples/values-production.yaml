@@ -2,7 +2,7 @@
 # corporate CA, credentials from Vault. Adjust names/paths to your setup.
 image:
   repository: registry.example.com/data/dept-role-sync
-  tag: "0.2.0"
+  tag: "0.3.0"
 imagePullSecrets:
   - name: registry-creds
 
@@ -10,14 +10,17 @@ timeZone: Asia/Ho_Chi_Minh
 schedule: "*/15 * * * *"
 
 deptApi:
-  url: https://hr-api.example.com/api/departments
+  url: https://iam-be.example.com/api/v1/departments/all
+  excludeBrcd: ["1000"]
+  authHeader: x-api-key      # DEPT_API_TOKEN holds the API key
+  authScheme: ""             # send the key as-is, no "Bearer "
   tls:
     caBundle:
       configMap: corporate-ca      # kubectl create configmap corporate-ca --from-file=ca.crt=...
       key: ca.crt
 superset:
   url: https://superset.example.com
-  authProvider: ldap
+  authProvider: db           # OIDC Superset: local service account, see README
   tls:
     caBundle:
       configMap: corporate-ca

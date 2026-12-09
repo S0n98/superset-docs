@@ -7,7 +7,9 @@ never by full name, so when deptnm changes upstream the existing role is
 renamed in place (same role id -> user assignments and dashboard grants
 survive the rename).
 
-Departments missing from the API are left untouched (no deletes).
+Departments come from a paged API (pageIndex/pageSize); every page is read.
+Branches listed in DEPT_EXCLUDE_BRCD get no roles. Departments missing from
+the API (or excluded) are left untouched (no deletes).
 Stdlib only, so it runs on a stock python image.
 """
 import argparse
@@ -78,12 +80,16 @@ def http_timeout():
     return float(os.environ.get("HTTP_TIMEOUT", "30"))
 
 
-def fetch_departments(url, token):
-    headers = {"Accept": "application/json"}
-    if token:
-        header = os.environ.get("DEPT_API_AUTH_HEADER", "Authorization")
-        scheme = os.environ.get("DEPT_API_AUTH_SCHEME", "Bearer")
-        headers[header] = f"{scheme} {token}" if scheme else token
+def page_url(url, page_index, page_size):
+    """url with pageIndex/pageSize set (replacing any already in it)."""
+    parts = urllib.parse.urlsplit(url)
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+             if k not in ("pageIndex", "pageSize")]
+    query += [("pageIndex", str(page_index)), ("pageSize", str(page_size))]
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query)))
+
+
+def fetch_page(url, headers):
     req = urllib.request.Request(url, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=http_timeout(), context=ssl_context("DEPT_API")) as resp:
@@ -92,14 +98,42 @@ def fetch_departments(url, token):
         raise RuntimeError(f"GET {url} -> {e.code}: {e.read().decode(errors='replace')[:500]}") from None
     if not body.get("success"):
         raise RuntimeError(f"department API returned success=false: {body.get('message')}")
-    data = body["data"]
-    departments = data["departments"]
-    # brcd is normally on each department; fall back to the response-level
-    # brcd for single-branch responses that only carry it once.
-    for dept in departments:
-        if dept.get("brcd") in (None, "") and data.get("brcd") not in (None, ""):
-            dept["brcd"] = data["brcd"]
+    return body["data"]
+
+
+def fetch_departments(url, token, page_size):
+    """All departments, following the API's pages.
+
+    Each page: {"success": true, "data": {"currentPage": 0, "totalItems": N,
+    "totalPages": P, "results": [{"brcd": ..., "deptcd": ..., "deptnm": ...}]}}
+    """
+    headers = {"Accept": "application/json"}
+    if token:
+        header = os.environ.get("DEPT_API_AUTH_HEADER", "Authorization")
+        scheme = os.environ.get("DEPT_API_AUTH_SCHEME", "Bearer")
+        headers[header] = f"{scheme} {token}" if scheme else token
+
+    departments, page, total_pages, total_items = [], 0, 1, None
+    while page < total_pages:
+        data = fetch_page(page_url(url, page, page_size), headers)
+        results = data.get("results") or []
+        departments.extend(results)
+        total_pages = int(data.get("totalPages") or 0)
+        total_items = data.get("totalItems")
+        log.debug("page %d/%d: %d departments", page + 1, total_pages, len(results))
+        if not results:
+            break
+        page += 1
+    if total_items is not None and len(departments) != int(total_items):
+        # Data changed between pages, or the API paged inconsistently. The job
+        # never deletes, so a short read only delays creates to the next run.
+        log.warning("API reported %s departments but returned %d", total_items, len(departments))
     return departments
+
+
+def excluded_branches():
+    """DEPT_EXCLUDE_BRCD: comma-separated branch codes whose departments get no role."""
+    return {b.strip() for b in os.environ.get("DEPT_EXCLUDE_BRCD", "").split(",") if b.strip()}
 
 
 def dept_key(dept):
@@ -160,14 +194,14 @@ class Superset:
         return self._call("PUT", f"/api/v1/security/roles/{role_id}", {"name": name})
 
 
-def sync(departments, ss, dry_run):
+def sync(departments, ss, dry_run, exclude_brcd=frozenset()):
     by_key = {}
     for role in ss.roles():
         m = KEY_PREFIX.match(role["name"])
         if m:
             by_key.setdefault((m.group(1), m.group(2)), []).append(role)
 
-    stats = {"created": 0, "renamed": 0, "unchanged": 0, "skipped": 0}
+    stats = {"created": 0, "renamed": 0, "unchanged": 0, "skipped": 0, "excluded": 0}
     seen = set()
     for dept in departments:
         if dept.get("brcd") in (None, "") or dept.get("deptcd") in (None, ""):
@@ -175,6 +209,9 @@ def sync(departments, ss, dry_run):
             stats["skipped"] += 1
             continue
         key = dept_key(dept)
+        if key[0] in exclude_brcd:
+            stats["excluded"] += 1
+            continue
         label = "%s - %s" % key
         if key in seen:
             log.warning("brcd/deptcd %s appears twice in API response, using first", label)
@@ -214,11 +251,13 @@ def main():
     load_secrets_files()
     dry_run = args.dry_run or env_bool("DRY_RUN")
 
-    departments = fetch_departments(env("DEPT_API_URL"), os.environ.get("DEPT_API_TOKEN", ""))
-    log.info("fetched %d departments", len(departments))
+    departments = fetch_departments(env("DEPT_API_URL"), os.environ.get("DEPT_API_TOKEN", ""),
+                                    int(os.environ.get("DEPT_API_PAGE_SIZE", "100")))
+    exclude = excluded_branches()
+    log.info("fetched %d departments; excluding brcd %s", len(departments), sorted(exclude) or "none")
     ss = Superset(env("SUPERSET_URL"), env("SUPERSET_USERNAME"), env("SUPERSET_PASSWORD"),
                   os.environ.get("SUPERSET_AUTH_PROVIDER", "ldap"))
-    sync(departments, ss, dry_run)
+    sync(departments, ss, dry_run, exclude)
 
 
 if __name__ == "__main__":

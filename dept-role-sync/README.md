@@ -12,17 +12,29 @@ The same `deptcd` in another branch is a different role
 grants survive the rename. Departments that disappear from the API are left
 alone (no deletes).
 
-**API contract:**
+**API contract** (job 0.3.0): one endpoint listing every department of every
+branch, paged:
 
-```json
-{"success": true,
- "data": {"departments": [{"brcd": 1050, "deptcd": "41", "deptnm": "..."}, ...]}}
+```
+GET <deptApi.url>?pageIndex=0&pageSize=100        header  x-api-key: <key>
+
+{"success": true, "message": "Thành công",
+ "data": {"currentPage": 0, "totalItems": 4735, "totalPages": 48,
+          "results": [{"id": 26671, "brcd": 1000, "deptcd": "41", "deptnm": "..."}, ...]}}
 ```
 
-- `brcd` is read from each department. If it's missing, the response-level
-  `data.brcd` is used.
+- The job sets `pageIndex`/`pageSize` itself and reads pages until
+  `totalPages`. If the total read differs from `totalItems` (data changed
+  mid-read), it logs a warning and syncs what it got. Nothing is deleted,
+  so a short read only delays creates to the next run.
+- **Branches in `deptApi.excludeBrcd` get no roles** (default `["1000"]`,
+  the head-office internal units). Excluded departments are counted as
+  `excluded` in the run summary. Roles that already exist for them are
+  left alone. Set `[]` to sync every branch.
 - Codes are treated as strings, so leading zeros are kept.
 - A department without `brcd` or `deptcd` is skipped with an error.
+- The rule is unchanged from 0.2.0: role `<brcd> - <deptcd> - <deptnm>`,
+  matched by the `<brcd> - <deptcd> - ` prefix, renamed in place.
 
 This is one of three role sources; see
 [../ACCESS-RULES.md](../ACCESS-RULES.md) for the whole access model.
@@ -71,8 +83,8 @@ dept-role-sync/
 ## Build the image
 
 ```bash
-docker build -t registry.example.com/data/dept-role-sync:0.2.0 dept-role-sync/
-docker push registry.example.com/data/dept-role-sync:0.2.0
+docker build -t registry.example.com/data/dept-role-sync:0.3.0 dept-role-sync/
+docker push registry.example.com/data/dept-role-sync:0.3.0
 ```
 
 The image runs as uid 10001 with a read-only root filesystem (the chart
@@ -82,9 +94,9 @@ works for a one-off preview.
 > **No registry (this single-node test cluster):** the image was built
 > locally and imported into RKE2's containerd, like `superset-ldap`:
 > ```bash
-> docker save dept-role-sync:0.2.0 -o /tmp/drs.tar
+> docker save dept-role-sync:0.3.0 -o /tmp/drs.tar
 > ctr -a /run/k3s/containerd/containerd.sock -n k8s.io images import --platform linux/amd64 /tmp/drs.tar
-> ctr -a /run/k3s/containerd/containerd.sock -n k8s.io images label docker.io/library/dept-role-sync:0.2.0 io.cri-containerd.image=managed
+> ctr -a /run/k3s/containerd/containerd.sock -n k8s.io images label docker.io/library/dept-role-sync:0.3.0 io.cri-containerd.image=managed
 > ```
 > Disk-pressure image GC can evict it the same way; re-run the above if
 > jobs start failing with `ErrImagePull`.
@@ -129,9 +141,11 @@ The chart sets them from values; for a local run, set them yourself.
 
 | Helm value | Env var | Default | |
 |---|---|---|---|
-| `deptApi.url` | `DEPT_API_URL` | — (required) | Department API endpoint |
-| `deptApi.authHeader` | `DEPT_API_AUTH_HEADER` | `Authorization` | Header carrying the token |
-| `deptApi.authScheme` | `DEPT_API_AUTH_SCHEME` | `Bearer` | `""` sends the bare token (e.g. `X-API-Key`) |
+| `deptApi.url` | `DEPT_API_URL` | — (required) | Department list endpoint, without paging params |
+| `deptApi.pageSize` | `DEPT_API_PAGE_SIZE` | `100` | Departments per request |
+| `deptApi.excludeBrcd` | `DEPT_EXCLUDE_BRCD` | `["1000"]` (chart), none (script) | Branches that get no roles; comma-separated in the env var |
+| `deptApi.authHeader` | `DEPT_API_AUTH_HEADER` | `Authorization` | Header carrying the token. Real API: `x-api-key` |
+| `deptApi.authScheme` | `DEPT_API_AUTH_SCHEME` | `Bearer` | `""` sends the bare token. Real API: `""` |
 | `deptApi.tls.insecureSkipVerify` | `DEPT_API_INSECURE_SKIP_VERIFY` | `false` | Skip TLS verification |
 | `deptApi.tls.caBundle.*` | `DEPT_API_CA_BUNDLE` | — | Trust a CA, see below |
 | `superset.url` | `SUPERSET_URL` | — (required) | Superset base URL |
@@ -231,24 +245,40 @@ vault write auth/kubernetes/role/dept-role-sync \
 
 ## Mock API (for testing)
 
-`mock-api/server.py` serves `mock-api/departments.json` at
-`GET /api/departments` (Bearer token required). It re-reads the file on
-every request, so editing a `deptnm` there simulates an upstream rename.
-The data is the provided branch 1050 export (84 departments) plus three
-branch-1060 departments that reuse codes `41`, `06` and `07`. Those test
-that the same `deptcd` in two branches gives two roles.
+`mock-api/server.py` mimics the real API: `GET /api/v1/departments/all`
+with `pageIndex`/`pageSize`, `x-api-key` header, same paged response.
+It serves `mock-api/departments.json`, a plain list re-read on every
+request, so editing a `deptnm` there simulates an upstream rename. The
+data:
+- the provided branch 1050 export (84 departments);
+- three branch-1060 departments that reuse codes `41`, `06` and `07`, to
+  test that the same `deptcd` in two branches gives two roles;
+- three branch-1000 departments, to test `excludeBrcd`.
+
 Set `TLS_CERT`/`TLS_KEY` to serve HTTPS instead.
 
 ```bash
 docker run -d --name dept-api --restart unless-stopped -p 8091:8000 \
-  -e API_TOKEN=dept-api-test-token \
+  -e API_KEY=dept-api-test-key \
   -v "$PWD/mock-api":/data:ro -e DATA_FILE=/data/departments.json \
   python:3.12-alpine python /data/server.py
 ```
 
 ## Verified end to end
 
-On the test cluster (2026-11-17), with the `<brcd> - <deptcd> - <deptnm>`
+Job 0.3.0 (paged API, `excludeBrcd`), on the test cluster (2026-12-09):
+
+- Against the mock with `pageSize: 7`: 90 departments read over 13 pages
+  (last page 6), none missing or duplicated.
+- As a real Job from the CronJob (`x-api-key`, `excludeBrcd: ["1000"]`):
+  `fetched 90 departments; excluding brcd ['1000']`, then
+  `unchanged: 87, excluded: 3`. No `1000 - ...` role created.
+- **Not tested against the real API** (not reachable from the test
+  cluster). The response shape was taken from a real response. Run the
+  first production sync with `dryRun: true` and check `fetched` matches
+  `totalItems`.
+
+Job 0.2.0, on the test cluster (2026-11-17), with the `<brcd> - <deptcd> - <deptnm>`
 format (job 0.2.0):
 
 - First sync against the 87-department mock data: `created: 87`, including
@@ -310,6 +340,13 @@ vault-agent-init`).
 - **`AUTH_ROLES_SYNC_AT_LOGIN` is on**, so a user's roles are rebuilt from
   their attributes at every login — roles added to a user by hand are
   removed on their next login.
+- **About 4,700 roles.** Syncing every branch creates one role per
+  department, so the first production run makes thousands of `POST`s
+  (well within `activeDeadlineSeconds: 600` in practice, but run it once
+  by hand and watch it). Later runs only list roles and compare.
+- **`excludeBrcd` only affects this job.** With the OIDC config,
+  `DEPT_ROLE_CREATE_AT_LOGIN = True` still creates the role for a user
+  from an excluded branch when they log in.
 - A brand-new department's role exists only after the next sync run (up to
   15 minutes). A user who logs in before that gets no department role
   until their next login after the sync.

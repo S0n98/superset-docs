@@ -77,6 +77,10 @@ spec:
                   value: {{ .Values.deptApi.authHeader | quote }}
                 - name: DEPT_API_AUTH_SCHEME
                   value: {{ .Values.deptApi.authScheme | quote }}
+                - name: DEPT_API_PAGE_SIZE
+                  value: {{ .Values.deptApi.pageSize | quote }}
+                - name: DEPT_EXCLUDE_BRCD
+                  value: {{ join "," .Values.deptApi.excludeBrcd | quote }}
                 - name: DEPT_API_INSECURE_SKIP_VERIFY
                   value: {{ .Values.deptApi.tls.insecureSkipVerify | quote }}
                 {{- if $deptCaOn }}

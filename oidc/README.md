@@ -162,17 +162,22 @@ the department API every 15 minutes and renames roles in place when
 2. Install the chart with `superset.authProvider: db`:
    ```yaml
    deptApi:
-     url: https://<department-api>/api/departments
+     url: https://<iam-be-host>/api/v1/departments/all   # job adds pageIndex/pageSize
+     excludeBrcd: ["1000"]      # branches that get no roles
+     authHeader: x-api-key
+     authScheme: ""             # send the key as-is
    superset:
      url: http://superset.<ns>.svc.cluster.local:8088
      authProvider: db
    credentials:                 # or existingSecret / vault (see the chart)
-     deptApiToken: "<token>"
+     deptApiToken: "<x-api-key value>"
      supersetUsername: dept-role-sync
      supersetPassword: "<strong password>"
    ```
    ```bash
    helm upgrade --install dept-role-sync dept-role-sync/chart/dept-role-sync -n <ns> -f my-values.yaml
+   # first run: add --set dryRun=true to the upgrade above, check that
+   # "fetched N" matches the API's totalItems, then upgrade without it
    kubectl create job dept-role-sync-now -n <ns> --from=cronjob/dept-role-sync
    kubectl logs -n <ns> job/dept-role-sync-now
    ```

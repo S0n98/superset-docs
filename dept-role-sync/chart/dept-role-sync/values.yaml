@@ -21,9 +21,15 @@ ttlSecondsAfterFinished: null
 
 # --- Department API ----------------------------------------------------------
 deptApi:
-  url: ""                    # required, e.g. https://hr.example.com/api/departments
+  # required, e.g. https://iam-be.example.com/api/v1/departments/all
+  # The job adds pageIndex/pageSize itself and reads every page.
+  url: ""
+  pageSize: 100
+  # Branch codes whose departments get no role (brcd 1000 = head-office
+  # internal units). Use [] to sync every branch.
+  excludeBrcd: ["1000"]
   # Token is sent as "<authHeader>: <authScheme> <token>". Set authScheme to
-  # "" to send the raw token (e.g. authHeader: X-API-Key).
+  # "" to send the raw token (e.g. authHeader: x-api-key).
   authHeader: Authorization
   authScheme: Bearer
   tls:

@@ -1,7 +1,7 @@
 # Department role sync job image. The script is stdlib-only, so this is just
 # the official Python base plus one file.
 #
-#   docker build -t <registry>/dept-role-sync:0.1.0 dept-role-sync/
+#   docker build -t <registry>/dept-role-sync:0.3.0 dept-role-sync/
 FROM python:3.12-alpine
 
 LABEL org.opencontainers.image.title="dept-role-sync" \
