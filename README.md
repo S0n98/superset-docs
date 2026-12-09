@@ -795,12 +795,14 @@ RLS filters in the UI, dashboard grants, embedding, verification).
 - assigns the department role by its `<brcd> - <deptcd> - ` prefix,
   creating it from `deptnm` if `dept-role-sync` hasn't yet;
 - assigns `DSP_RLS_AREA_<areacd>` (created on first login, no permissions);
+- assigns `DSP_RLS_ORG_TSC` when `brcd < 1080` (head office), else
+  `DSP_RLS_ORG_BRANCH` (created on first login, no permissions);
 - provides the macros `user_brcd_filter`, `user_area_filter`,
   `user_role_filter`, `current_brcd`, `current_dep`, `current_regions`;
 - extends the cache-key fix to dataset SQL that calls those macros.
 
 Tested on Superset 6.0 by logging in through its `oauth_user_info` with a
-fake IdP returning that claim shape: 17/17 checks (roles, macros,
+fake IdP returning that claim shape: 22/22 checks (roles, macros,
 re-login, missing claims, unsafe values, cache keys). It keeps
 `AUTH_USER_REGISTRATION_ROLE = "Public"`: every user gets `Public`, so
 that role must have no permissions, and every user needs a functional `DSP_*` role

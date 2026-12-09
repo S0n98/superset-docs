@@ -3,7 +3,7 @@
    'roles': ['DSP_DATA_VIEWER', 'DSP_RLS_TYPE_KHCN', ...], 'deptcd': '14',
    'deptnm': '...', 'areacd': 'K11', 'area': '...'}
 Hostnames are placeholders. Tested on Superset 6.0 with a fake IdP
-returning that shape (17/17 checks, 2026-12-07). Setup guide: oidc/README.md.
+returning that shape (22/22 checks, 2026-12-09). Setup guide: oidc/README.md.
 """
 import logging
 import os
@@ -85,7 +85,8 @@ AUTH_USER_REGISTRATION = True
 # Role naming:
 #   DSP_* (not DSP_RLS_*)          functional, has permissions
 #   DSP_RLS_<dimension>_<value>    data scope, NO permissions, selects RLS
-#                                  (DSP_RLS_TYPE_KHCN, DSP_RLS_AREA_K11)
+#                                  (DSP_RLS_TYPE_KHCN, DSP_RLS_AREA_K11,
+#                                  DSP_RLS_ORG_TSC / DSP_RLS_ORG_BRANCH)
 #   <brcd> - <deptcd> - <deptnm>   department, NO permissions, dashboard grants
 AUTH_USER_REGISTRATION_ROLE = "Public"
 AUTH_ROLES_SYNC_AT_LOGIN = True        # roles are recomputed from the claims at every login
@@ -154,20 +155,27 @@ OAUTH_PROVIDERS = [
 #   roles                  functional DSP_* (AUTH_ROLES_MAPPING) what the user can do
 #   brcd + deptcd + deptnm "<brcd> - <deptcd> - <deptnm>"       dashboards (DASHBOARD_RBAC),
 #                                                               branch RLS
-#   areacd                 DSP_RLS_AREA_<areacd>                        area RLS
-#   roles: DSP_RLS_TYPE_*      DSP_RLS_TYPE_KHCN / KHDN / ALL           customer-type RLS
+#   areacd                 DSP_RLS_AREA_<areacd>                area RLS
+#   roles: DSP_RLS_TYPE_*  DSP_RLS_TYPE_KHCN / KHDN / ALL       customer-type RLS
+#   brcd < 1080            DSP_RLS_ORG_TSC (head office),       head office vs branch
+#   brcd >= 1080           DSP_RLS_ORG_BRANCH                   (RLS / dashboard grants)
 #
 # Department roles are normally created by the dept-role-sync job (so
 # dashboards can be granted before anyone logs in). If a user's department
 # role does not exist yet, it is created at login from the claims; the sync
-# job later finds it by its "<brcd> - <deptcd> - " prefix. DSP_RLS_AREA_* roles are
-# created at login: they hold no permissions, they only carry the code.
+# job later finds it by its "<brcd> - <deptcd> - " prefix. DSP_RLS_AREA_* and
+# DSP_RLS_ORG_* roles are created at login: they hold no permissions, they
+# only carry the code.
 #
 # NOTE: no double curly braces anywhere in this file -- if it is placed in
 # the Helm chart's configOverrides, Helm renders it with tpl first.
 
 DEPT_ROLE_CREATE_AT_LOGIN = True
 AREA_ROLE_PREFIX = "DSP_RLS_AREA_"
+# Head office vs branch, from the numeric brcd: below TSC_BRCD_BELOW -> TSC.
+ORG_ROLE_PREFIX = "DSP_RLS_ORG_"
+TSC_BRCD_BELOW = 1080
+ORG_TSC, ORG_BRANCH = "TSC", "BRANCH"
 ROLE_NAME_MAX = 64  # ab_role.name is varchar(64); same truncation as dept-role-sync
 
 _DEPT_ROLE = re.compile(r"^([A-Za-z0-9]+) - ([A-Za-z0-9]+) - ")
@@ -282,6 +290,11 @@ class CustomSecurityManager(SupersetSecurityManager):
             logger.warning("user %s has no brcd/deptcd claim: no department role", me.get("username"))
         if areacd:
             role_keys.append(f"area:{areacd}")
+        if brcd.isdigit():
+            role_keys.append("org:" + (ORG_TSC if int(brcd) < TSC_BRCD_BELOW else ORG_BRANCH))
+        else:
+            logger.warning("user %s has no numeric brcd claim (%r): no TSC/BRANCH role",
+                           me.get("username"), brcd)
 
         user_info = {
             "username": me.get("username"),
@@ -289,7 +302,7 @@ class CustomSecurityManager(SupersetSecurityManager):
             "last_name": " ".join(parts[:-1]),
             "email": me.get("email"),
 
-            # IMPORTANT: DSP_* / DSP_RLS_TYPE_* names + dept:/deptnm:/area: keys
+            # IMPORTANT: DSP_* / DSP_RLS_TYPE_* names + dept:/deptnm:/area:/org: keys
             "role_keys": role_keys,
         }
 
@@ -311,6 +324,8 @@ class CustomSecurityManager(SupersetSecurityManager):
                     role = self._find_or_create_role(AREA_ROLE_PREFIX + code)
                 else:
                     logger.warning("ignoring area code %r (letters, digits, _ only)", code)
+            elif key in ("org:" + ORG_TSC, "org:" + ORG_BRANCH):
+                role = self._find_or_create_role(ORG_ROLE_PREFIX + key[len("org:"):])
             if role:
                 roles.add(role)
         return roles

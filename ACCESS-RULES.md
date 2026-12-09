@@ -75,7 +75,7 @@ Only `Admin` and `DSP_APPLICATION_ADMIN` have dataset access of their own.
 | Kind | Name | Permissions | Purpose |
 |---|---|---|---|
 | Functional | `DSP_*` except `DSP_RLS_*` (`DSP_DATA_VIEWER`, `DSP_APPLICATION_ADMIN`, ...) | Yes | What the user can do |
-| Data scope | `DSP_RLS_<dimension>_<value>` (`DSP_RLS_TYPE_KHCN`, `DSP_RLS_AREA_K11`) | **None** | Select RLS filters |
+| Data scope | `DSP_RLS_<dimension>_<value>` (`DSP_RLS_TYPE_KHCN`, `DSP_RLS_AREA_K11`, `DSP_RLS_ORG_TSC`) | **None** | Select RLS filters (or dashboard grants, for `DSP_RLS_ORG_*`) |
 | Department | `<brcd> - <deptcd> - <deptnm>` | **None** | Dashboard grants, branch RLS |
 
 Never give a `DSP_RLS_*` or department role permissions, and never
@@ -148,7 +148,9 @@ Confirmed in Superset 6.0's access check and tested:
   `Demo - 1060 - 41` and with no dashboard context.
 - **Never grant a dashboard to a `DSP_*` role.** Every user has
   `DSP_DATA_VIEWER` (R3), so a dashboard granted to it is visible to
-  everyone. Grant department roles only. Tested with `victor`
+  everyone. Grant department roles only (OIDC variant: also
+  `DSP_RLS_ORG_TSC` / `DSP_RLS_ORG_BRANCH`, for all of head office / all
+  branches). Tested with `victor`
   (`DSP_DATA_VIEWER` only): sees a published dashboard granted to
   `DSP_DATA_VIEWER` (0 rows, RLS still applies), but not one with no
   roles or one granted to another department.

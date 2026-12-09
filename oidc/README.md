@@ -13,6 +13,7 @@ What you end up with:
 | Users with functional `DSP_*` roles in the `roles` claim | What they can do (view, create, admin) | `AUTH_ROLES_MAPPING` |
 | Users with `brcd` + `deptcd` claims | Department role `<brcd> - <deptcd> - <deptnm>` -> the dashboards granted to it, and their branch's rows | Prefix lookup at login |
 | Users with an `areacd` claim | `DSP_RLS_AREA_<areacd>` -> their area's rows | Created at login |
+| Users with a numeric `brcd` claim | `DSP_RLS_ORG_TSC` if `brcd < 1080` (head office), else `DSP_RLS_ORG_BRANCH` | Created at login |
 | Users with `DSP_RLS_TYPE_*` in the `roles` claim | Customer-type rows (`KHCN`, `KHDN`, or both) | `AUTH_ROLES_MAPPING` |
 
 **Role naming.** Three kinds of roles, told apart by name:
@@ -20,7 +21,7 @@ What you end up with:
 | Kind | Name | Permissions | Purpose |
 |---|---|---|---|
 | Functional | `DSP_*` except `DSP_RLS_*` (`DSP_DATA_VIEWER`, `DSP_APPLICATION_ADMIN`, ...) | Yes | What the user can do |
-| Data scope | `DSP_RLS_<dimension>_<value>` (`DSP_RLS_TYPE_KHCN`, `DSP_RLS_AREA_K11`) | **None** | Select RLS filters |
+| Data scope | `DSP_RLS_<dimension>_<value>` (`DSP_RLS_TYPE_KHCN`, `DSP_RLS_AREA_K11`, `DSP_RLS_ORG_TSC`) | **None** | Select RLS filters (or dashboard grants, for `DSP_RLS_ORG_*`) |
 | Department | `<brcd> - <deptcd> - <deptnm>` | **None** | Dashboard grants, branch RLS |
 
 Never give a `DSP_RLS_*` or department role permissions, and never
@@ -208,6 +209,7 @@ writes codes differently (`"01050"`, `"014"`), users won't match their role.
    | `Public` | registration role |
    | `1050 - 14 - Trung tâm tài trợ thương mại` | `brcd` + `deptcd` |
    | `DSP_RLS_AREA_K11` | `areacd` |
+   | `DSP_RLS_ORG_TSC` | `brcd` 1050 < 1080 |
 
 3. If something is missing, the web pod log shows what the IdP sent and what
    was mapped:
@@ -292,9 +294,14 @@ in SQL Lab; only those two roles have SQL Lab.
 1. Open the dashboard → *… → Edit properties*.
 2. **Roles:** add the department role(s) that should see it, e.g.
    `1050 - 14 - Trung tâm tài trợ thương mại`.
-   - **Only department roles.** Never `DSP_*`, `Public`, `DSP_RLS_AREA_*` or
-     `DSP_RLS_TYPE_*`. Everyone has `Public`, and a dashboard granted to a role
-     everyone has is open to everyone.
+   - **Only department roles**, or `DSP_RLS_ORG_TSC` / `DSP_RLS_ORG_BRANCH`
+     to open a dashboard to all of head office / all branches. Never other
+     `DSP_*` roles, `Public`, `DSP_RLS_AREA_*` or `DSP_RLS_TYPE_*`.
+     Everyone has `Public`, and a dashboard granted to a role everyone has
+     is open to everyone.
+   - The ORG roles can also drive RLS if a dataset has a matching column:
+     `{{ user_role_filter('<column>', 'DSP_RLS_ORG_') }}` renders
+     `<column> IN ('TSC')` or `<column> IN ('BRANCH')`.
 3. **Owners:** owners always see the dashboard. Don't add viewers as owners.
 4. Save, then **Publish** it (toggle *Draft* → *Published*). A draft is
    visible only to Admins and owners.
@@ -408,8 +415,8 @@ owners and published state, and the rule that lets the user in.
 
 ## Tested
 
-On Superset 6.0 (2026-12-07), the config logged users in through its own
-`oauth_user_info` with a fake IdP returning the claim shape above: 17/17
+On Superset 6.0 (2026-12-09), the config logged users in through its own
+`oauth_user_info` with a fake IdP returning the claim shape above: 22/22
 checks.
 
 - roles for the example user;
@@ -417,6 +424,8 @@ checks.
 - re-login without duplicate roles;
 - a user with no functional `DSP_*` role can't read dashboards;
 - missing claims and unsafe area codes;
+- `DSP_RLS_ORG_TSC`/`BRANCH` at the 1079/1080 boundary, none for a
+  non-numeric `brcd`, and switching when a user's `brcd` changes;
 - rendered macros;
 - per-user cache keys.
 
