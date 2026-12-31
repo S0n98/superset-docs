@@ -227,6 +227,26 @@ configOverrides:
     logging.getLogger("ldap3").setLevel(logging.DEBUG)
     logging.getLogger("superset").setLevel(logging.DEBUG)
 
+  session_timeout: |
+    # Idle timeout: a logged-in user is logged out after 100 minutes without
+    # any request. Every request renews the cookie, and so does dashboard
+    # auto-refresh. There is no maximum session length: an active user keeps
+    # the roles from their last login until they log in again.
+    from datetime import timedelta
+
+    PERMANENT_SESSION_LIFETIME = timedelta(minutes=100)
+    SESSION_REFRESH_EACH_REQUEST = True
+
+    def FLASK_APP_MUTATOR(app):
+        # SESSION_REFRESH_EACH_REQUEST only applies to permanent sessions,
+        # and Superset never marks them permanent.
+        from flask import session
+
+        @app.before_request
+        def _sliding_session():
+            if "_user_id" in session:
+                session.permanent = True
+
 extraConfigs: {}
   #import_datasources.yaml: |
   #  databases:

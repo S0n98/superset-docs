@@ -51,10 +51,10 @@ sys.modules["cx_Oracle"] = oracledb
 # ============================================================
 # SESSION
 # ============================================================
-# The signed session cookie is rejected 100 minutes after it was last
-# written. Superset never marks sessions permanent, so
-# SESSION_REFRESH_EACH_REQUEST does not extend it on activity: this is a
-# limit counted from the last session change, not an idle timeout.
+# Idle timeout: a logged-in user is logged out after 100 minutes without any
+# request. Every request renews the cookie (see _sliding_session), and so does
+# dashboard auto-refresh. There is no maximum session length: an active user
+# keeps the roles from their last login until they log in again.
 
 PERMANENT_SESSION_LIFETIME = timedelta(minutes=100)
 SESSION_REFRESH_EACH_REQUEST = True
@@ -62,6 +62,18 @@ SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_USE_SIGNER = True
 SESSION_COOKIE_SAMESITE = "Lax"
+
+
+def FLASK_APP_MUTATOR(app):
+    # SESSION_REFRESH_EACH_REQUEST only applies to permanent sessions, and
+    # Superset never marks them permanent.
+    from flask import session
+
+    @app.before_request
+    def _sliding_session():
+        if "_user_id" in session:
+            session.permanent = True
+
 
 WTF_CSRF_ENABLED = True
 
